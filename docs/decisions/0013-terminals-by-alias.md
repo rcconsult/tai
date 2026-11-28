@@ -5,7 +5,11 @@
   type only at a prompt). ppxai's half ([change request](../upstream/ppxai-terminals-by-alias.md))
   is its ADR 0020, at ppxai `6a6c10bf`, "feat(terminal): /terminal [alias]
   [-- command]; a command is typed, never run". Tested by the owner on
-  Windows; Linux and macOS not yet.
+  Windows, and on 2026-11-29 on Linux (bash) and macOS (zsh), every
+  decision passing. Found there, outside this ADR: ppxai's "Sent to
+  terminal" line shows above tai's refusal when the terminal isn't at its
+  prompt; and closing a busy terminal kills its shell, not the shell's
+  process group, so a child that ignores SIGHUP outlives it.
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host, from the owner's answers on 2026-11-23 and the macOS session's
   notes on steps 1–3.

@@ -983,9 +983,13 @@ impl ChatPane {
                 let input_id = egui::Id::new("chat-input-text");
                 let focused = ui.memory(|m| m.has_focus(input_id));
                 // Enter sends; Shift+Enter falls through to the text box as
-                // a new line. Taken before the text box sees the key.
+                // a new line. Taken before the text box sees the key, and
+                // only without Shift: consume_key ignores an extra Shift
+                // (egui input_state/mod.rs at 0.36.2).
                 let send = focused
-                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
+                    && ui.input_mut(|i| {
+                        !i.modifiers.shift && i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+                    });
                 // Tab completes a slash command or its subcommand, as in
                 // Claude Code and Codex. Elsewhere it moves the focus as
                 // before. egui turns Tab into a focus move before this runs
@@ -993,7 +997,9 @@ impl ChatPane {
                 // below; egui memory/mod.rs `begin_pass` at 0.36.2).
                 if focused
                     && self.input.starts_with('/')
-                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Tab))
+                    && ui.input_mut(|i| {
+                        !i.modifiers.shift && i.consume_key(egui::Modifiers::NONE, egui::Key::Tab)
+                    })
                     && let Some(roster) = &self.roster
                     && let Some(done) = complete(&self.input, roster)
                 {
