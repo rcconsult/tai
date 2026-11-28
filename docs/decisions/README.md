@@ -21,8 +21,9 @@ Status is summarised; the record itself is authoritative.
 | [0013](0013-terminals-by-alias.md) | Reach a terminal by its number or name, and type a command into it | ✅ Accepted 2026-11-23 |
 | [0014](0014-shared-terminal-core.md) | One terminal core for tai and tai-gui, under `src/term/`, built in five steps | ✅ Accepted 2026-11-27 |
 | [0015](0015-ime-and-dead-keys.md) | IME and dead keys in tai and tai-gui, through one input model in the core | ✅ Accepted 2026-11-28; implemented 2026-11-28 (tai on Linux X11 only) |
+| [0016](0016-workspace-tabs.md) | Workspace tabs in tai-gui, each a project of its own (layout, chat, runs, terminals) | ✅ Accepted 2026-11-29; steps 1-3 implemented |
 
-Numbering is sequential. The next record is `0016`.
+Numbering is sequential. The next record is `0017`.
 
 ## About these records
 

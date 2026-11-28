@@ -73,6 +73,7 @@ mod ppxai;
 mod runs;
 mod terminal;
 mod textview;
+mod workspace;
 
 use aliases::{Alias, TermId};
 // The pty modules size the pseudo terminal from `crate::Dimensions`.
@@ -297,6 +298,82 @@ fn zoom_chord(i: &mut egui::InputState) -> bool {
     i.consume_key(mods, egui::Key::Z)
 }
 
+/// What a workspace key asked for (ADR 0016 decision 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorkspaceKey {
+    /// Ctrl+Alt+1…9: the workspace with that number.
+    Go(usize),
+    /// Ctrl+Alt+PageUp, and Cmd+Ctrl+Left on macOS.
+    Previous,
+    /// Ctrl+Alt+PageDown, and Cmd+Ctrl+Right on macOS.
+    Next,
+    /// Ctrl+Alt+N.
+    New,
+}
+
+/// Take this frame's workspace key out of `events`, before any pane sees
+/// it: Ctrl+Alt with a digit, PageUp, PageDown or N (Cmd+Ctrl on macOS,
+/// with Left and Right too, as laptops have no PageUp). A chord that types
+/// text is text, not a workspace key: AltGr arrives as Ctrl+Alt on
+/// Windows, and on Swiss French, German or Slovak layouts it types `@`,
+/// `{`, `~` on the digits; egui-winit sends that text as the next event.
+/// The key's repeats are taken too, and do nothing; its release reaches no
+/// program, since its press didn't (src/term/keys.rs).
+fn take_workspace_key(events: &mut Vec<egui::Event>, macos: bool) -> Option<WorkspaceKey> {
+    let chord = |m: &egui::Modifiers| {
+        if macos {
+            m.mac_cmd && m.ctrl && !m.alt && !m.shift
+        } else {
+            m.ctrl && m.alt && !m.shift && !m.mac_cmd
+        }
+    };
+    let which = |key: egui::Key| {
+        use egui::Key as K;
+        Some(match key {
+            K::Num1 => WorkspaceKey::Go(1),
+            K::Num2 => WorkspaceKey::Go(2),
+            K::Num3 => WorkspaceKey::Go(3),
+            K::Num4 => WorkspaceKey::Go(4),
+            K::Num5 => WorkspaceKey::Go(5),
+            K::Num6 => WorkspaceKey::Go(6),
+            K::Num7 => WorkspaceKey::Go(7),
+            K::Num8 => WorkspaceKey::Go(8),
+            K::Num9 => WorkspaceKey::Go(9),
+            K::PageUp => WorkspaceKey::Previous,
+            K::PageDown => WorkspaceKey::Next,
+            K::ArrowLeft if macos => WorkspaceKey::Previous,
+            K::ArrowRight if macos => WorkspaceKey::Next,
+            K::N => WorkspaceKey::New,
+            _ => return None,
+        })
+    };
+    let mut taken = None;
+    let mut i = 0;
+    while i < events.len() {
+        let found = match &events[i] {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                repeat,
+                modifiers,
+                ..
+            } if chord(modifiers) => which(*key).map(|k| (k, *repeat)),
+            _ => None,
+        };
+        let types_text = matches!(events.get(i + 1), Some(egui::Event::Text(_)));
+        match found {
+            Some((key, repeat)) if !types_text => {
+                events.remove(i);
+                if !repeat && taken.is_none() {
+                    taken = Some(key);
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    taken
+}
+
 /// Frames per second and what asked for them, logged when
 /// `TAI_FRAME_STATS=1`, for ADR 0011's measurements.
 struct FrameStats {
@@ -348,6 +425,14 @@ impl FrameStats {
     }
 }
 
+/// A workspace's name being edited in the strip.
+struct WsRename {
+    index: usize,
+    text: String,
+    /// The box has taken the focus, with its text selected.
+    started: bool,
+}
+
 /// A terminal tab's rename box.
 struct Rename {
     id: TermId,
@@ -358,31 +443,23 @@ struct Rename {
 }
 
 struct App {
+    /// The workspaces (ADR 0016), in the strip's order: each one's
+    /// layout, chat, runs, and the tabs it opened.
+    workspaces: Vec<workspace::Workspace>,
+    /// The workspace shown.
+    active: usize,
+    /// A workspace being renamed in the strip.
+    ws_rename: Option<WsRename>,
+    /// A workspace with busy terminals whose close waits for the user's yes.
+    confirm_close_ws: Option<usize>,
     stats: Option<FrameStats>,
-    dock: DockState<Tab>,
-    /// Tabs the user closed, in the order they closed them.
-    hidden: Vec<Tab>,
-    /// Where each tab was last seen in the dock, so a hidden tab comes
-    /// back to its own stack.
-    last_place: std::collections::HashMap<Tab, egui_dock::NodePath>,
-    /// The pane shown over the whole window, if one is zoomed.
-    zoomed: Option<Tab>,
     /// The terminals by ID, with their aliases. A pane is None when its
     /// shell didn't start.
     terminals: Terminals,
-    /// The terminal that last had the focus, where `/terminal` goes.
-    last_terminal: Option<TermId>,
-    /// Where a terminal tab was last seen, so a new one goes there when
-    /// every terminal has closed.
-    terminal_place: Option<egui_dock::NodePath>,
     /// A busy terminal whose tab was closed, waiting for the user's yes.
     confirm_close: Option<TermId>,
     /// The rename box a terminal tab's menu opened.
     renaming: Option<Rename>,
-    /// Terminals opened for `/edit`'s editor, which close once their shell
-    /// exits (editor.rs types `exit` after the editor), each with the
-    /// terminal that had the focus before it, which gets it back.
-    editors: Vec<(TermId, Option<TermId>)>,
     /// The busy terminals' titles, while the question before quitting is
     /// up.
     confirm_quit: Option<Vec<String>>,
@@ -391,49 +468,51 @@ struct App {
     /// macOS: the app menu's Quit now closes the window (macos_quit.rs).
     #[cfg(target_os = "macos")]
     quit_rerouted: bool,
-    chat: chat::ChatPane,
-    runs: runs::RunsPane,
     engine: engine::Engine,
-    /// The images opened in tabs, which `Tab::Image` indexes.
-    images: Vec<std::path::PathBuf>,
-    /// The text files `/show` opened, which `Tab::Text` indexes.
-    texts: Vec<textview::TextFile>,
 }
 
 impl App {
     /// `/terminal [alias]`, or a command to type into a terminal (ppxai's
-    /// `open_terminal` and `run_shell`), for the terminal the alias names,
-    /// or the one that last had the focus (ADR 0013 decision 3). A running
-    /// shell is brought forward where it is; one that has exited, or never
+    /// `open_terminal` and `run_shell`), from workspace `w`'s chat, for the
+    /// terminal the alias names, or the one that last had the focus in `w`
+    /// (ADR 0013 decision 3). Aliases are window-wide (ADR 0016 decision
+    /// 2): a terminal another workspace holds is brought forward there, and
+    /// that workspace is shown when `w` is the one shown. A running shell
+    /// is brought forward where it is; one that has exited, or never
     /// started, is started again in the folder the request names; an
-    /// alias no terminal holds gets a new terminal.
-    fn open_terminal(&mut self, request: chat::TerminalRequest, ctx: &egui::Context) {
-        let before = self.last_terminal.filter(|id| self.terminals.contains(*id));
+    /// alias no terminal holds gets a new terminal in `w`.
+    fn open_terminal(&mut self, w: usize, request: chat::TerminalRequest, ctx: &egui::Context) {
+        let before = self.workspaces[w]
+            .last_terminal
+            .filter(|id| self.terminals.contains(*id));
         let (id, new) = match request.name.as_deref().map(Alias::parse) {
             _ if request.new => (self.terminals.add(None, None, None), true),
             Some(Err(why)) => {
-                self.chat.note(format!("No terminal opened: {why}."));
+                self.workspaces[w]
+                    .chat
+                    .note(format!("No terminal opened: {why}."));
                 return;
             }
             Some(Ok(alias)) => match self.terminals.find(&alias) {
                 Some(id) => (id, false),
                 None => (self.terminals.add_for(&alias, None), true),
             },
-            None => match self
-                .last_terminal
-                .filter(|id| self.terminals.contains(*id))
-                .or_else(|| self.terminals.first())
-            {
+            None => match before.or_else(|| self.terminals_in(w).first().copied()) {
                 Some(id) => (id, false),
                 None => (self.terminals.add(None, None, None), true),
             },
         };
-        self.last_terminal = Some(id);
+        let home = if new {
+            w
+        } else {
+            self.workspace_of(id).unwrap_or(w)
+        };
+        self.workspaces[home].last_terminal = Some(id);
         if request.run && new {
-            self.editors.push((id, before));
+            self.workspaces[home].editors.push((id, before));
         }
         let running = self.terminals.pane(id).is_some_and(|t| !t.exited());
-        if !running && !self.start_terminal(id, request.cwd.as_deref(), ctx) {
+        if !running && !self.start_terminal(w, id, request.cwd.as_deref(), ctx) {
             // A new terminal that didn't start doesn't keep its alias.
             if new {
                 self.terminals.remove(id);
@@ -447,37 +526,51 @@ impl App {
         match request.command {
             Some(command) => match terminal.type_command(&command, request.run) {
                 Ok(true) => {}
-                Ok(false) => self.chat.note(format!(
+                Ok(false) => self.workspaces[w].chat.note(format!(
                     "{title} isn't at its prompt, so this wasn't typed there: `{command}`"
                 )),
                 Err(e) => {
                     tracing::warn!("typing a command: {e}");
-                    self.chat.note(format!("Run in {title}: `{command}`"));
+                    self.workspaces[w]
+                        .chat
+                        .note(format!("Run in {title}: `{command}`"));
                 }
             },
             None => terminal.focus(),
         }
-        self.focus_tab(Tab::Terminal(id));
+        self.workspaces[home].focus_tab(Tab::Terminal(id));
+        // The user's own chat brings the terminal's workspace forward; a
+        // chat in the background doesn't move the user.
+        if w == self.active {
+            self.switch_to(home);
+        }
     }
 
     /// View > New terminal: a shell in the conversation's folder, in a tab
     /// beside the terminal that last had the focus.
     fn new_terminal(&mut self, ctx: &egui::Context) {
+        let w = self.active;
         let id = self.terminals.add(None, None, None);
-        let folder = self.chat.folder().map(str::to_string);
-        if !self.start_terminal(id, folder.as_deref(), ctx) {
+        let folder = self.workspaces[w].chat.folder().map(str::to_string);
+        if !self.start_terminal(w, id, folder.as_deref(), ctx) {
             self.terminals.remove(id);
             return;
         }
         if let Some(terminal) = self.terminals.pane_mut(id) {
             terminal.focus();
         }
-        self.focus_tab(Tab::Terminal(id));
+        self.workspaces[w].focus_tab(Tab::Terminal(id));
     }
 
     /// Start a shell for terminal `id`, in `cwd` or tai-gui's own folder.
-    /// Says so in the chat when it fails.
-    fn start_terminal(&mut self, id: TermId, cwd: Option<&str>, ctx: &egui::Context) -> bool {
+    /// Says so in workspace `w`'s chat when it fails.
+    fn start_terminal(
+        &mut self,
+        w: usize,
+        id: TermId,
+        cwd: Option<&str>,
+        ctx: &egui::Context,
+    ) -> bool {
         let cwd = cwd.map(std::path::Path::new);
         match fonts::Coverage::new()
             .map_err(Into::into)
@@ -493,103 +586,27 @@ impl App {
             }
             Err(e) => {
                 tracing::error!("the terminal didn't start: {e}");
-                self.chat.note(format!("The terminal didn't start: {e}"));
+                self.workspaces[w]
+                    .chat
+                    .note(format!("The terminal didn't start: {e}"));
                 false
             }
         }
     }
 
-    /// Bring a tab to the front with the focus: shown again when hidden,
-    /// put beside the last terminal (or the first stack) when it isn't in
-    /// the dock at all.
-    fn focus_tab(&mut self, tab: Tab) {
-        if self.dock.find_tab(&tab).is_none() && !self.hidden.contains(&tab) {
-            let last = self.last_terminal.filter(|id| Tab::Terminal(*id) != tab);
-            let beside = last
-                .and_then(|id| self.dock.find_tab(&Tab::Terminal(id)))
-                .or_else(|| {
-                    self.dock
-                        .iter_all_tabs()
-                        .find(|(_, t)| matches!(t, Tab::Terminal(_)) && **t != tab)
-                        .and_then(|(_, t)| self.dock.find_tab(t))
-                })
-                .map(|p| egui_dock::NodePath {
-                    surface: p.surface,
-                    node: p.node,
-                })
-                .or(self.terminal_place);
-            match beside.and_then(|path| self.dock.leaf_mut(path).ok()) {
-                Some(leaf) => leaf.append_tab(tab),
-                None => self.dock.push_to_first_leaf(tab),
-            }
-        }
-        self.reveal(tab);
-        if let Some(path) = self.dock.find_tab(&tab) {
-            _ = self.dock.set_active_tab(path);
-            self.dock.set_focused_node_and_surface(egui_dock::NodePath {
-                surface: path.surface,
-                node: path.node,
-            });
-        }
-    }
-
-    /// Show an image in the Preview stack, in its own tab, or bring its tab
-    /// forward if it's open already.
-    fn open_image(&mut self, path: std::path::PathBuf) {
-        let i = match self.images.iter().position(|p| *p == path) {
-            Some(i) => i,
-            None => {
-                self.images.push(path);
-                self.images.len() - 1
-            }
-        };
-        self.show_in_preview(Tab::Image(i));
-    }
-
-    /// Show a text file `/show` opened in the Preview stack, in its own
-    /// tab; a file shown again gets its tab back, with the new text.
-    fn open_text(&mut self, file: textview::TextFile) {
-        let i = match self.texts.iter().position(|f| f.path == file.path) {
-            Some(i) => {
-                self.texts[i] = file;
-                i
-            }
-            None => {
-                self.texts.push(file);
-                self.texts.len() - 1
-            }
-        };
-        self.show_in_preview(Tab::Text(i));
-    }
-
-    /// Put `tab` in the Preview stack, or where Preview last was, unless
-    /// it's open already, and bring it forward.
-    fn show_in_preview(&mut self, tab: Tab) {
-        if self.dock.find_tab(&tab).is_none() {
-            let preview = self
-                .dock
-                .find_tab(&Tab::Preview)
-                .map(|p| egui_dock::NodePath {
-                    surface: p.surface,
-                    node: p.node,
-                })
-                .or_else(|| self.last_place.get(&Tab::Preview).copied());
-            match preview.and_then(|path| self.dock.leaf_mut(path).ok()) {
-                Some(leaf) => leaf.append_tab(tab),
-                None => self.dock.push_to_first_leaf(tab),
-            }
-        }
-        if let Some(path) = self.dock.find_tab(&tab) {
-            _ = self.dock.set_active_tab(path);
-        }
-        self.zoomed = None;
-    }
-
-    /// Close a terminal: its tab goes, its shell ends off the UI thread and
-    /// its aliases are free again.
+    /// Close a terminal: its tab goes from whichever workspace holds it,
+    /// its shell ends off the UI thread and its aliases are free again.
     fn end_terminal(&mut self, id: TermId) {
-        if let Some(path) = self.dock.find_tab(&Tab::Terminal(id)) {
-            self.dock.remove_tab(path);
+        for ws in &mut self.workspaces {
+            if let Some(path) = ws.dock.find_tab(&Tab::Terminal(id)) {
+                ws.dock.remove_tab(path);
+            }
+            if ws.zoomed == Some(Tab::Terminal(id)) {
+                ws.zoomed = None;
+            }
+            if ws.last_terminal == Some(id) {
+                ws.last_terminal = None;
+            }
         }
         if let Some(pane) = self.terminals.remove(id) {
             // Dropping the pane closes the pseudo console on the UI
@@ -598,11 +615,200 @@ impl App {
             pane.close();
             tracing::info!("closed a terminal in {:?}", started.elapsed());
         }
-        if self.zoomed == Some(Tab::Terminal(id)) {
-            self.zoomed = None;
+    }
+
+    /// The terminals workspace `w` holds: its terminal tabs, and its
+    /// editors' terminals.
+    fn terminals_in(&self, w: usize) -> Vec<TermId> {
+        let ws = &self.workspaces[w];
+        let mut ids: Vec<TermId> = ws
+            .dock
+            .iter_all_tabs()
+            .filter_map(|(_, tab)| match tab {
+                Tab::Terminal(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        for (id, _) in &ws.editors {
+            if !ids.contains(id) {
+                ids.push(*id);
+            }
         }
-        if self.last_terminal == Some(id) {
-            self.last_terminal = None;
+        ids
+    }
+
+    /// The workspace that holds terminal `id`, if any does.
+    fn workspace_of(&self, id: TermId) -> Option<usize> {
+        (0..self.workspaces.len()).find(|&w| self.terminals_in(w).contains(&id))
+    }
+
+    /// Show workspace `k`. The one left loses the keyboard (ADR 0016
+    /// decision 6): its terminals end any composition and forget held
+    /// keys.
+    fn switch_to(&mut self, k: usize) {
+        if k == self.active || k >= self.workspaces.len() {
+            return;
+        }
+        for id in self.terminals_in(self.active) {
+            if let Some(terminal) = self.terminals.pane_mut(id) {
+                terminal.blur();
+            }
+        }
+        self.active = k;
+        self.ws_rename = None;
+    }
+
+    /// A new workspace after the others, with the starting layout and a
+    /// shell, in the folder of the workspace shown (ADR 0016 decision 5).
+    fn new_workspace(&mut self, ctx: &egui::Context) {
+        let from = self.active;
+        let folder = self.workspaces[from].chat.folder().map(str::to_string);
+        let id = self.terminals.add(None, None, None);
+        if !self.start_terminal(from, id, folder.as_deref(), ctx) {
+            self.terminals.remove(id);
+            return;
+        }
+        let name = (1..)
+            .map(|n| format!("Workspace {n}"))
+            .find(|name| !self.workspaces.iter().any(|ws| &ws.name == name))
+            .unwrap_or_default();
+        let mut ws = workspace::Workspace::new(id, name);
+        ws.chat.start_in(folder);
+        self.workspaces.push(ws);
+        self.switch_to(self.workspaces.len() - 1);
+        if let Some(terminal) = self.terminals.pane_mut(id) {
+            terminal.focus();
+        }
+    }
+
+    /// Close workspace `k`, asking first when one of its terminals is busy
+    /// (ADR 0013's rule). The last workspace stays.
+    fn close_workspace(&mut self, k: usize) {
+        if self.workspaces.len() < 2 || k >= self.workspaces.len() {
+            return;
+        }
+        let busy = self
+            .terminals_in(k)
+            .into_iter()
+            .any(|id| self.terminals.pane(id).is_some_and(TerminalPane::busy));
+        if busy {
+            self.confirm_close_ws = Some(k);
+        } else {
+            self.end_workspace(k);
+        }
+    }
+
+    /// Close workspace `k` now: its shells end, its runs' watchers stop,
+    /// and its chat's slot is left for ppxai to drop.
+    fn end_workspace(&mut self, k: usize) {
+        if self.workspaces.len() < 2 || k >= self.workspaces.len() {
+            return;
+        }
+        for id in self.terminals_in(k) {
+            self.end_terminal(id);
+        }
+        self.workspaces[k].runs.stop();
+        self.workspaces.remove(k);
+        if self.active > k || self.active >= self.workspaces.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+        self.ws_rename = None;
+    }
+
+    /// The workspace strip (ADR 0016 decision 3): a tab per workspace,
+    /// double-click to rename, × to close, + for a new one.
+    fn workspace_strip(&mut self, ui: &mut egui::Ui) {
+        let mut switch = None;
+        let mut close = None;
+        let mut new = false;
+        // A rename that ended: the workspace, and its new name (None when
+        // cancelled).
+        let mut renamed: Option<(usize, Option<String>)> = None;
+        let mut start_rename = None;
+        let several = self.workspaces.len() > 1;
+        egui::Panel::top("workspace-strip").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                for (i, ws) in self.workspaces.iter().enumerate() {
+                    match &mut self.ws_rename {
+                        Some(rename) if rename.index == i => {
+                            let edit = ui.add(
+                                egui::TextEdit::singleline(&mut rename.text).desired_width(120.0),
+                            );
+                            if !rename.started {
+                                // Selected, so typing replaces the old name.
+                                edit.request_focus();
+                                select_all(ui.ctx(), edit.id, &rename.text);
+                                rename.started = true;
+                            } else if edit.lost_focus() {
+                                let (enter, escape) = ui.input(|i| {
+                                    (
+                                        i.key_pressed(egui::Key::Enter),
+                                        i.key_pressed(egui::Key::Escape),
+                                    )
+                                });
+                                // The Enter or Escape is the box's, not the
+                                // terminal's that takes the focus back this
+                                // frame (an Escape there makes the shell
+                                // read the next key as Alt+key).
+                                ui.input_mut(|i| {
+                                    if enter {
+                                        i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+                                    }
+                                    if escape {
+                                        i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+                                    }
+                                });
+                                let name = rename.text.trim().to_string();
+                                renamed = Some((i, (!escape && !name.is_empty()).then_some(name)));
+                            }
+                        }
+                        _ => {
+                            let tab = ui.selectable_label(i == self.active, &ws.name);
+                            if tab.double_clicked() {
+                                start_rename = Some(i);
+                            } else if tab.clicked() {
+                                switch = Some(i);
+                            }
+                        }
+                    }
+                    if several
+                        && ui
+                            .small_button("×")
+                            .on_hover_text(format!("Close {}", ws.name))
+                            .clicked()
+                    {
+                        close = Some(i);
+                    }
+                    ui.separator();
+                }
+                if ui.button("+").on_hover_text("New workspace").clicked() {
+                    new = true;
+                }
+            });
+        });
+        if let Some((i, name)) = renamed {
+            self.ws_rename = None;
+            if let Some(name) = name
+                && let Some(ws) = self.workspaces.get_mut(i)
+            {
+                ws.name = name;
+            }
+        }
+        if let Some(i) = start_rename {
+            self.ws_rename = Some(WsRename {
+                index: i,
+                text: self.workspaces[i].name.clone(),
+                started: false,
+            });
+        }
+        if let Some(i) = switch {
+            self.switch_to(i);
+        }
+        if let Some(i) = close {
+            self.close_workspace(i);
+        }
+        if new {
+            self.new_workspace(ui.ctx());
         }
     }
 
@@ -674,6 +880,42 @@ impl App {
                 None => {}
             }
         }
+        if let Some(k) = self.confirm_close_ws {
+            let name = self
+                .workspaces
+                .get(k)
+                .map_or_else(String::new, |ws| ws.name.clone());
+            let mut answer = None;
+            let modal =
+                egui::Modal::new(egui::Id::new("confirm-close-workspace")).show(ctx, |ui| {
+                    ui.strong(format!("Close {name}?"));
+                    ui.label(
+                        "Some of its terminals may be running a command. Closing \
+                     the workspace ends their shells and everything running in them.",
+                    );
+                    ui.horizontal(|ui| {
+                        if ui.button("Close").clicked()
+                            || ui.input(|i| i.key_pressed(egui::Key::Enter))
+                        {
+                            answer = Some(true);
+                        }
+                        if ui.button("Cancel").clicked() {
+                            answer = Some(false);
+                        }
+                    });
+                });
+            if modal.should_close() && answer.is_none() {
+                answer = Some(false);
+            }
+            match answer {
+                Some(true) => {
+                    self.confirm_close_ws = None;
+                    self.end_workspace(k);
+                }
+                Some(false) => self.confirm_close_ws = None,
+                None => {}
+            }
+        }
         if let Some(rename) = &mut self.renaming {
             let title = self.terminals.title(rename.id);
             let mut done = None;
@@ -732,58 +974,11 @@ impl App {
         }
     }
 
-    /// Zoom the focused pane, or the first tab when none has focus yet;
-    /// zoomed already, go back to the layout.
-    fn toggle_zoom(&mut self) {
-        self.zoomed = match self.zoomed {
-            Some(_) => None,
-            None => self
-                .dock
-                .find_active_focused()
-                .map(|(_, tab)| *tab)
-                .or_else(|| self.dock.iter_all_tabs().next().map(|(_, tab)| *tab)),
-        };
-    }
-
-    /// Put a hidden tab back in the stack it was closed from, as its
-    /// active tab, or in the first stack if that one has gone (closing a
-    /// stack's last tab removes the stack).
-    fn show(&mut self, tab: Tab) {
-        let place = self.last_place.get(&tab).copied();
-        match place.and_then(|path| self.dock.leaf_mut(path).ok()) {
-            Some(leaf) => leaf.append_tab(tab),
-            None => self.dock.push_to_first_leaf(tab),
-        }
-        if let Some(path) = self.dock.find_tab(&tab) {
-            _ = self.dock.set_active_tab(path);
-            self.dock.set_focused_node_and_surface(egui_dock::NodePath {
-                surface: path.surface,
-                node: path.node,
-            });
-        }
-    }
-
-    /// Bring a tab to the front, hidden or not, without taking the focus
-    /// from the pane that has it.
-    fn reveal(&mut self, tab: Tab) {
-        if let Some(i) = self.hidden.iter().position(|t| *t == tab) {
-            self.hidden.remove(i);
-            let focused = self.dock.focused_leaf();
-            self.show(tab);
-            if let Some(path) = focused {
-                self.dock.set_focused_node_and_surface(path);
-            }
-        } else if let Some(path) = self.dock.find_tab(&tab) {
-            _ = self.dock.set_active_tab(path);
-        }
-        if self.zoomed.is_some_and(|z| z != tab) {
-            self.zoomed = None;
-        }
-    }
-
     /// The View menu: zoom, and the hidden tabs to show again.
     fn menu_bar(&mut self, ui: &mut egui::Ui) {
         let mut new_terminal = false;
+        let mut new_workspace = false;
+        let mut switch = None;
         egui::Panel::top("menu-bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("View", |ui| {
@@ -791,23 +986,33 @@ impl App {
                         new_terminal = true;
                         ui.close();
                     }
+                    if ui.button("New workspace").clicked() {
+                        new_workspace = true;
+                        ui.close();
+                    }
+                    for (i, ws) in self.workspaces.iter().enumerate() {
+                        if ui.radio(i == self.active, &ws.name).clicked() {
+                            switch = Some(i);
+                            ui.close();
+                        }
+                    }
                     ui.separator();
-                    let zoom = if self.zoomed.is_some() {
+                    let zoom = if self.workspaces[self.active].zoomed.is_some() {
                         "Restore layout"
                     } else {
                         "Zoom pane"
                     };
                     let button = egui::Button::new(zoom).shortcut_text("Ctrl+Shift+Z");
                     if ui.add(button).clicked() {
-                        self.toggle_zoom();
+                        self.workspaces[self.active].toggle_zoom();
                         ui.close();
                     }
                     ui.separator();
-                    if self.hidden.is_empty() {
+                    if self.workspaces[self.active].hidden.is_empty() {
                         ui.weak("No hidden panes");
                     }
                     let mut shown = None;
-                    for (i, tab) in self.hidden.iter().enumerate() {
+                    for (i, tab) in self.workspaces[self.active].hidden.iter().enumerate() {
                         let title = tab.title(&self.terminals);
                         if ui.button(format!("Show {title}")).clicked() {
                             shown = Some(i);
@@ -815,12 +1020,12 @@ impl App {
                         }
                     }
                     if let Some(i) = shown {
-                        let tab = self.hidden.remove(i);
-                        self.zoomed = None;
-                        self.show(tab);
+                        let tab = self.workspaces[self.active].hidden.remove(i);
+                        self.workspaces[self.active].zoomed = None;
+                        self.workspaces[self.active].show(tab);
                     }
                 });
-                if let Some(tab) = self.zoomed {
+                if let Some(tab) = self.workspaces[self.active].zoomed {
                     ui.weak(format!(
                         "{} zoomed: Ctrl+Shift+Z restores the layout",
                         tab.title(&self.terminals)
@@ -830,6 +1035,12 @@ impl App {
         });
         if new_terminal {
             self.new_terminal(ui.ctx());
+        }
+        if new_workspace {
+            self.new_workspace(ui.ctx());
+        }
+        if let Some(i) = switch {
+            self.switch_to(i);
         }
     }
 }
@@ -861,78 +1072,103 @@ impl eframe::App for App {
                 ui.ctx().request_repaint();
             }
         }
+        // Workspace keys, taken before any pane sees them (ADR 0016).
+        let macos = cfg!(target_os = "macos");
+        match ui.input_mut(|i| take_workspace_key(&mut i.events, macos)) {
+            Some(WorkspaceKey::Go(n)) => self.switch_to(n - 1),
+            Some(WorkspaceKey::Previous) => {
+                let n = self.workspaces.len();
+                self.switch_to((self.active + n - 1) % n);
+            }
+            Some(WorkspaceKey::Next) => {
+                self.switch_to((self.active + 1) % self.workspaces.len());
+            }
+            Some(WorkspaceKey::New) => self.new_workspace(ui.ctx()),
+            None => {}
+        }
         // Taken before any pane sees the keys, so the shell doesn't get it.
         if ui.input_mut(zoom_chord) {
-            self.toggle_zoom();
+            self.workspaces[self.active].toggle_zoom();
         }
         // A close request, which asks first when a terminal is busy.
         if ui.input_mut(|i| i.consume_shortcut(&QUIT)) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
         self.menu_bar(ui);
+        self.workspace_strip(ui);
 
-        for (path, tab) in self.dock.iter_all_tabs() {
+        // Every workspace's chat and runs go on while it isn't shown: the
+        // answer in flight, finished jobs, the slot kept alive (ADR 0016).
+        for ws in &mut self.workspaces {
+            ws.chat.update(ui.ctx(), &self.engine);
+            ws.runs.update(ui.ctx());
+        }
+        for w in 0..self.workspaces.len() {
+            // An editor's terminal closes once its shell has exited; one
+            // where the editor didn't start stays, with the shell's error.
+            // The terminal that had the focus before comes back, not
+            // whichever tab egui_dock brings forward in the editor's place.
+            let done: Vec<(TermId, Option<TermId>)> = self.workspaces[w]
+                .editors
+                .iter()
+                .copied()
+                .filter(|&(id, _)| self.terminals.pane(id).is_none_or(TerminalPane::exited))
+                .collect();
+            self.workspaces[w].editors.retain(|e| !done.contains(e));
+            for (id, before) in done {
+                if self.terminals.contains(id) {
+                    self.end_terminal(id);
+                    if let Some(back) = before.filter(|b| self.terminals.contains(*b)) {
+                        if let Some(terminal) = self.terminals.pane_mut(back) {
+                            terminal.focus();
+                        }
+                        self.workspaces[w].last_terminal = Some(back);
+                        self.workspaces[w].focus_tab(Tab::Terminal(back));
+                    }
+                }
+            }
+            // The chat can take the folder of its workspace's terminal that
+            // last had the focus.
+            let folder = self.workspaces[w]
+                .last_terminal
+                .and_then(|id| self.terminals.pane(id))
+                .filter(|t| !t.exited())
+                .and_then(TerminalPane::folder);
+            self.workspaces[w].chat.set_terminal_folder(folder);
+        }
+
+        let ws = &mut self.workspaces[self.active];
+        for (path, tab) in ws.dock.iter_all_tabs() {
             let place = egui_dock::NodePath {
                 surface: path.surface,
                 node: path.node,
             };
             if matches!(tab, Tab::Terminal(_)) {
-                self.terminal_place = Some(place);
+                ws.terminal_place = Some(place);
             } else {
-                self.last_place.insert(*tab, place);
+                ws.last_place.insert(*tab, place);
             }
         }
-        // An editor's terminal closes once its shell has exited; one where
-        // the editor didn't start stays, with the shell's error.
-        // The terminal that had the focus before comes back, not whichever
-        // tab egui_dock brings forward in the editor's place.
-        let done: Vec<(TermId, Option<TermId>)> = self
-            .editors
-            .iter()
-            .copied()
-            .filter(|&(id, _)| self.terminals.pane(id).is_none_or(TerminalPane::exited))
-            .collect();
-        self.editors.retain(|e| !done.contains(e));
-        for (id, before) in done {
-            if self.terminals.contains(id) {
-                self.end_terminal(id);
-                if let Some(back) = before.filter(|b| self.terminals.contains(*b)) {
-                    if let Some(terminal) = self.terminals.pane_mut(back) {
-                        terminal.focus();
-                    }
-                    self.last_terminal = Some(back);
-                    self.focus_tab(Tab::Terminal(back));
-                }
-            }
-        }
-        // The chat can take the folder of the terminal that last had the
-        // focus.
-        let folder = self
-            .last_terminal
-            .and_then(|id| self.terminals.pane(id))
-            .filter(|t| !t.exited())
-            .and_then(TerminalPane::folder);
-        self.chat.set_terminal_folder(folder);
         let mut panes = Panes {
             terminals: &mut self.terminals,
-            chat: &mut self.chat,
-            runs: &mut self.runs,
+            chat: &mut ws.chat,
+            runs: &mut ws.runs,
             engine: &self.engine,
-            images: &self.images,
-            texts: &self.texts,
+            images: &ws.images,
+            texts: &ws.texts,
             closed: Vec::new(),
             ended: Vec::new(),
             confirm: None,
             action: None,
         };
-        if let Some(mut tab) = self.zoomed {
+        if let Some(mut tab) = ws.zoomed {
             // The dock keeps its layout; the zoomed pane is drawn alone.
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ui, |ui| panes.ui(ui, &mut tab));
         } else {
             let style = Style::from_egui(ui.style().as_ref());
-            DockArea::new(&mut self.dock)
+            DockArea::new(&mut ws.dock)
                 .style(style)
                 .show_leaf_close_all_buttons(false)
                 .show_inside(ui, &mut panes);
@@ -941,7 +1177,7 @@ impl eframe::App for App {
         let ended = std::mem::take(&mut panes.ended);
         let confirm = panes.confirm.take();
         let action = panes.action.take();
-        self.hidden.extend(closed);
+        self.workspaces[self.active].hidden.extend(closed);
         for id in ended {
             self.end_terminal(id);
         }
@@ -957,26 +1193,32 @@ impl eframe::App for App {
             });
         }
         self.dialogs(ui.ctx());
-        if let Some((_, Tab::Terminal(id))) = self.dock.find_active_focused() {
-            self.last_terminal = Some(*id);
+        let focused = self.workspaces[self.active]
+            .dock
+            .find_active_focused()
+            .map(|(_, tab)| *tab);
+        if let Some(Tab::Terminal(id)) = focused {
+            self.workspaces[self.active].last_terminal = Some(id);
         }
-        // Runs started in chat open in the preview, and what the run pane
-        // did goes into the transcript.
-        let opened = self.chat.take_opened();
-        if !opened.is_empty() {
-            for open in opened {
-                self.runs.open(open, ui.ctx());
+        for w in 0..self.workspaces.len() {
+            // Runs started in chat open in the preview, and what the run
+            // pane did goes into the transcript.
+            let opened = self.workspaces[w].chat.take_opened();
+            if !opened.is_empty() {
+                for open in opened {
+                    self.workspaces[w].runs.open(open, ui.ctx());
+                }
+                self.workspaces[w].reveal(Tab::Preview);
             }
-            self.reveal(Tab::Preview);
-        }
-        for note in self.runs.take_notes() {
-            self.chat.note(note);
-        }
-        for request in self.chat.take_terminals() {
-            self.open_terminal(request, ui.ctx());
-        }
-        for file in self.chat.take_viewers() {
-            self.open_text(file);
+            for note in self.workspaces[w].runs.take_notes() {
+                self.workspaces[w].chat.note(note);
+            }
+            for request in self.workspaces[w].chat.take_terminals() {
+                self.open_terminal(w, request, ui.ctx());
+            }
+            for file in self.workspaces[w].chat.take_viewers() {
+                self.workspaces[w].open_text(file);
+            }
         }
         // Answers are model output, and a Markdown link can name any
         // scheme: file:, or a Windows protocol handler. Only web links open
@@ -1000,7 +1242,7 @@ impl eframe::App for App {
             })
         });
         for path in open {
-            self.open_image(path);
+            self.workspaces[self.active].open_image(path);
         }
         if let Some(stats) = &mut self.stats {
             stats.record(ui.ctx(), started.elapsed());
@@ -1008,7 +1250,9 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self) {
-        self.runs.stop();
+        for ws in &self.workspaces {
+            ws.runs.stop();
+        }
         tracing::info!("exit: stopping the engine");
         self.engine.stop();
         tracing::info!("exit: closing the terminals");
@@ -1123,26 +1367,19 @@ fn main() -> eframe::Result {
             let mut terminals = Terminals::default();
             let first = terminals.add(None, None, terminal);
             Ok(Box::new(App {
-                dock: initial_layout(first),
+                workspaces: vec![workspace::Workspace::new(first, "Workspace 1".into())],
+                active: 0,
+                ws_rename: None,
+                confirm_close_ws: None,
                 terminals,
-                last_terminal: Some(first),
-                terminal_place: None,
                 confirm_close: None,
                 renaming: None,
-                editors: Vec::new(),
                 confirm_quit: None,
                 quit_confirmed: false,
                 #[cfg(target_os = "macos")]
                 quit_rerouted: false,
-                chat: chat::ChatPane::new(),
-                runs: runs::RunsPane::default(),
-                hidden: Vec::new(),
-                last_place: Default::default(),
-                zoomed: None,
                 stats: FrameStats::new(),
                 engine: engine::Engine::start(cc.egui_ctx.clone()),
-                images: Vec::new(),
-                texts: Vec::new(),
             }))
         }),
     );
@@ -1176,7 +1413,65 @@ fn select_all(ctx: &egui::Context, id: egui::Id, text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Tab, Terminals, initial_layout};
+    use super::{Tab, Terminals, WorkspaceKey, initial_layout, take_workspace_key};
+    use eframe::egui;
+
+    fn key(key: egui::Key, modifiers: egui::Modifiers, repeat: bool) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers,
+        }
+    }
+
+    /// Ctrl+Alt+2 is workspace 2 unless it typed text (AltGr+2 is `@` on a
+    /// Swiss French layout), and the key never reaches a pane.
+    #[test]
+    fn a_workspace_key_is_taken_unless_it_types_text() {
+        let ctrl_alt = egui::Modifiers {
+            ctrl: true,
+            alt: true,
+            ..Default::default()
+        };
+        let mut events = vec![key(egui::Key::Num2, ctrl_alt, false)];
+        assert_eq!(
+            take_workspace_key(&mut events, false),
+            Some(WorkspaceKey::Go(2))
+        );
+        assert!(events.is_empty());
+
+        let mut events = vec![
+            key(egui::Key::Num2, ctrl_alt, false),
+            egui::Event::Text("@".into()),
+        ];
+        assert_eq!(take_workspace_key(&mut events, false), None);
+        assert_eq!(events.len(), 2);
+
+        // Repeats are taken and do nothing; plain Ctrl+2 isn't a chord.
+        let mut events = vec![
+            key(egui::Key::PageDown, ctrl_alt, true),
+            key(egui::Key::Num2, egui::Modifiers::CTRL, false),
+        ];
+        assert_eq!(take_workspace_key(&mut events, false), None);
+        assert_eq!(events.len(), 1);
+
+        // macOS: Cmd+Ctrl, with Left and Right.
+        let cmd_ctrl = egui::Modifiers {
+            ctrl: true,
+            mac_cmd: true,
+            command: true,
+            ..Default::default()
+        };
+        let mut events = vec![key(egui::Key::ArrowRight, cmd_ctrl, false)];
+        assert_eq!(
+            take_workspace_key(&mut events, true),
+            Some(WorkspaceKey::Next)
+        );
+        let mut events = vec![key(egui::Key::ArrowRight, cmd_ctrl, false)];
+        assert_eq!(take_workspace_key(&mut events, false), None);
+    }
 
     #[test]
     fn terminals_are_numbered_after_the_first() {

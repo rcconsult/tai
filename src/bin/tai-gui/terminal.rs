@@ -386,6 +386,15 @@ impl TerminalPane {
     }
 
     /// Take the focus next frame.
+    /// Its workspace was left (ADR 0016 decision 6): as losing the
+    /// keyboard, a composition ends and held keys are forgotten, and the
+    /// key waiting for its text goes.
+    pub fn blur(&mut self) {
+        self.pending_key = None;
+        self.keys.focus_lost();
+        self.had_focus = false;
+    }
+
     pub fn focus(&mut self) {
         self.want_focus = true;
     }
