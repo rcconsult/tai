@@ -4,8 +4,47 @@
 //! All the data entries in this file came from sokol_app.h
 
 use super::{Display, LibX11};
+// tai patch 10.
+use super::libx11::{KeySym, XKeyEvent};
 use crate::event::{KeyCode, KeyMods, MouseButton};
 use crate::native::linux_x11::libx11::LibXkbCommon;
+
+/// tai patch 10: a keypad key as X gives it with the modifiers held.
+/// `translate_key` names it from its first keysym, so a keypad digit is
+/// always a digit; with Num Lock off, or Shift with Num Lock on, X gives a
+/// navigation keysym (KP_Insert, KP_End, ...), which winit reports, and
+/// egui after it, as Insert, End and so on. KP_Begin has no such key in
+/// egui and stays the digit.
+pub unsafe fn keypad_by_state(libx11: &mut LibX11, event: &mut XKeyEvent, key: KeyCode) -> KeyCode {
+    use KeyCode::*;
+    if !matches!(
+        key,
+        Kp0 | Kp1 | Kp2 | Kp3 | Kp4 | Kp5 | Kp6 | Kp7 | Kp8 | Kp9 | KpDecimal
+    ) {
+        return key;
+    }
+    let mut keysym: KeySym = 0;
+    (libx11.XLookupString)(
+        event,
+        std::ptr::null_mut(),
+        0,
+        &mut keysym,
+        std::ptr::null_mut(),
+    );
+    match keysym {
+        0xff95 => Home,
+        0xff96 => Left,
+        0xff97 => Up,
+        0xff98 => Right,
+        0xff99 => Down,
+        0xff9a => PageUp,
+        0xff9b => PageDown,
+        0xff9c => End,
+        0xff9e => Insert,
+        0xff9f => Delete,
+        _ => key,
+    }
+}
 
 pub unsafe fn translate_key(libx11: &mut LibX11, display: *mut Display, scancode: i32) -> KeyCode {
     let mut dummy: libc::c_int = 0;

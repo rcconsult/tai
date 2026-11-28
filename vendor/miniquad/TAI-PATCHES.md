@@ -68,3 +68,10 @@ need changes miniquad doesn't have.
    stand in for it on X11 and macOS only (and for a window move on
    macOS), and Windows reports nothing. tai ends a composition and
    forgets held keys on focus loss (ADR 0015), as tai-gui does.
+10. `src/native/linux_x11/keycodes.rs`, `keypad_by_state`, and both key
+    handlers in `linux_x11.rs`: a keypad digit or `.` is named by the
+    keysym X gives with the modifiers held, so with Num Lock off, or
+    Shift with Num Lock on, it is Insert, End, Down, PageDown, Left,
+    Right, Home, Up, PageUp or Delete, as winit and egui report it to
+    tai-gui. Upstream names it by its first keysym only, a digit always.
+    KP_Begin (keypad 5) stays the digit, as egui has no key for it.
