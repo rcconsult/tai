@@ -39,6 +39,11 @@ pub fn open(path: &Path) -> Result<(), String> {
 /// document once links are followed.
 fn checked(path: &Path) -> Result<PathBuf, String> {
     let name = path.display();
+    // Before any filesystem call: touching a share already sends the
+    // user's credentials to its host (from a security review).
+    if !local(path) {
+        return Err(format!("{name} is on a network share, which isn't opened"));
+    }
     let full = std::fs::canonicalize(path).map_err(|e| format!("{name}: {e}"))?;
     let full = plain(full);
     if !full.is_file() {
@@ -51,6 +56,26 @@ fn checked(path: &Path) -> Result<PathBuf, String> {
         return Err(format!("{name} is on a network share, which isn't opened"));
     }
     Ok(full)
+}
+
+/// Whether `path` names this machine's disks: on Windows a drive path or a
+/// relative one, never a share (`\\host\…`, `//host/…`), a device
+/// (`\\.\…`) or a verbatim path that isn't a drive. Elsewhere every path is.
+fn local(path: &Path) -> bool {
+    if !cfg!(windows) {
+        return true;
+    }
+    use std::path::{Component, Prefix};
+    if path.to_string_lossy().starts_with("//") {
+        return false;
+    }
+    match path.components().next() {
+        Some(Component::Prefix(prefix)) => {
+            matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
+        // A rooted path without a prefix is on the current drive.
+        _ => true,
+    }
 }
 
 /// On Windows, `canonicalize` gives `\\?\C:\…`, which some apps don't
@@ -129,6 +154,27 @@ mod tests {
         assert!(!is_document(Path::new("README")));
         assert!(open(Path::new("tool.bat")).is_err());
         assert!(open(Path::new("no-such-file.pdf")).is_err());
+    }
+
+    /// Shares and devices are refused before the file system is touched;
+    /// drive and relative paths aren't.
+    #[cfg(windows)]
+    #[test]
+    fn shares_are_refused_first() {
+        use super::local;
+        for share in [
+            r"\\host\share\a.pdf",
+            "//host/share/a.pdf",
+            r"\\?\UNC\host\share\a.pdf",
+            r"\\.\pipe\x.pdf",
+            r"\\?\GLOBALROOT\x.pdf",
+        ] {
+            assert!(!local(Path::new(share)), "{share}");
+        }
+        for here in [r"C:\w\a.pdf", r"\\?\C:\w\a.pdf", "docs/a.pdf", r"\w\a.pdf"] {
+            assert!(local(Path::new(here)), "{here}");
+        }
+        assert!(open(Path::new(r"\\host\share\a.pdf")).is_err());
     }
 
     /// A verbatim drive path loses its prefix; a verbatim share becomes a
