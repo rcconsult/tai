@@ -422,8 +422,10 @@ async fn main() -> Result<()> {
             &terminal,
             dims,
             &coverage,
+            input.keys.preedit(),
             mouse_active || selection_cleared,
         )?;
+        input.place_ime(renderer.cursor(), dims);
         if let Some(badge) = &selection_badge {
             renderer.draw_selection_badge(badge, dims, &coverage);
         }
@@ -597,9 +599,16 @@ struct Frame {
     /// Whether the cursor was drawn, and where. The render state's dirty
     /// flags track cell contents, so the cursor is compared separately.
     cursor: Option<(u16, u16)>,
+    /// The preedit drawn at the cursor (ADR 0015), compared the same way.
+    preedit: Option<String>,
 }
 
 impl<'alloc> Renderer<'alloc> {
+    /// The cursor's cell as last drawn, if it was.
+    fn cursor(&self) -> Option<(u16, u16)> {
+        self.frame.as_ref().and_then(|f| f.cursor)
+    }
+
     fn new() -> Result<Self> {
         Ok(Self {
             render_state: RenderState::new()?,
@@ -628,6 +637,7 @@ impl<'alloc> Renderer<'alloc> {
         terminal: &Terminal<'alloc, '_>,
         dims: Dimensions,
         coverage: &Coverage,
+        preedit: Option<&str>,
         force: bool,
     ) -> Result<()> {
         let grid = &mut self.cells;
@@ -639,10 +649,9 @@ impl<'alloc> Renderer<'alloc> {
         };
         let unchanged = !force
             && snapshot.dirty()? == Dirty::Clean
-            && self
-                .frame
-                .as_ref()
-                .is_some_and(|f| f.dims == dims && f.cursor == cursor);
+            && self.frame.as_ref().is_some_and(|f| {
+                f.dims == dims && f.cursor == cursor && f.preedit.as_deref() == preedit
+            });
         if unchanged {
             if let Some(frame) = &self.frame {
                 Self::present(frame, &self.present_material);
@@ -679,10 +688,12 @@ impl<'alloc> Renderer<'alloc> {
                 target,
                 dims,
                 cursor,
+                preedit: None,
             });
         }
         let frame = self.frame.as_mut().expect("frame was just created");
         frame.cursor = cursor;
+        frame.preedit = preedit.map(str::to_owned);
         let mut camera =
             Camera2D::from_display_rect(Rect::new(0.0, 0.0, dims.window_width, dims.window_height));
         // A render target is drawn upside down compared with the screen.
@@ -702,6 +713,7 @@ impl<'alloc> Renderer<'alloc> {
         } = grid;
 
         let cursor_color = colors.cursor.unwrap_or(colors.foreground);
+        let cols = snapshot.cols()?;
         let mut row_it = self.row_it.update(&snapshot)?;
         let mut text = String::with_capacity(16);
         let mut row_index = 0;
@@ -730,8 +742,20 @@ impl<'alloc> Renderer<'alloc> {
                     col,
                     color: cursor_color,
                 });
-            built.read =
-                term::rows::read_row(row, &mut self.cell_it, &colors, coverage, on_row, &mut text)?;
+            // The preedit, laid out on the cursor's row (src/term/ime.rs).
+            let preedit_cells = match (on_row, preedit) {
+                (Some(c), Some(p)) => term::ime::layout(p, c.col, cols),
+                _ => Vec::new(),
+            };
+            built.read = term::rows::read_row(
+                row,
+                &mut self.cell_it,
+                &colors,
+                coverage,
+                on_row,
+                &preedit_cells,
+                &mut text,
+            )?;
             built.bg.clear();
             built.bg.extend(
                 built
@@ -846,6 +870,13 @@ impl<'alloc> Renderer<'alloc> {
         // Images below the text, Unicode placeholder images among them, go
         // before the glyphs, as in Ghostty and tai-gui. The text pass
         // flushes macroquad's batch first (cells.rs), so they're under it.
+        // Lines under cells: the preedit's (src/term/rows.rs).
+        for (rect, line) in
+            term::rows::underline_rects(rows, dims.cell_width, dims.cell_height, dims.baseline)
+        {
+            draw_rectangle(rect[0], rect[1], rect[2], rect[3], color(line));
+        }
+
         draw_stage(term::images::Stage::BelowText)?;
 
         instances.clear();
@@ -1109,6 +1140,37 @@ enum KeyInput {
         mods: key::Mods,
     },
     Char(char),
+    /// The text an input method or a dead key is composing (ADR 0015),
+    /// empty when it ends: vendored miniquad's patch 5.
+    Preedit(String),
+    /// Text an input method committed, or text with no key.
+    Commit(String),
+}
+
+/// The keypad as tai-gui gets it: egui has no keypad keys, so its digits,
+/// '.', '/', '-', '=' and Enter are the main keys there (egui-winit 0.36.2
+/// `key_from_key_code`), for shortcuts and the encoder alike; '+' and '*'
+/// have no egui key and stay keypad keys here (text only). Ghostty sends
+/// the keypad's own keys: open item in ADR 0014, step 5.
+fn keypad_as_main(keycode: KeyCode) -> KeyCode {
+    match keycode {
+        KeyCode::Kp0 => KeyCode::Key0,
+        KeyCode::Kp1 => KeyCode::Key1,
+        KeyCode::Kp2 => KeyCode::Key2,
+        KeyCode::Kp3 => KeyCode::Key3,
+        KeyCode::Kp4 => KeyCode::Key4,
+        KeyCode::Kp5 => KeyCode::Key5,
+        KeyCode::Kp6 => KeyCode::Key6,
+        KeyCode::Kp7 => KeyCode::Key7,
+        KeyCode::Kp8 => KeyCode::Key8,
+        KeyCode::Kp9 => KeyCode::Key9,
+        KeyCode::KpDecimal => KeyCode::Period,
+        KeyCode::KpDivide => KeyCode::Slash,
+        KeyCode::KpSubtract => KeyCode::Minus,
+        KeyCode::KpEqual => KeyCode::Equal,
+        KeyCode::KpEnter => KeyCode::Enter,
+        other => other,
+    }
 }
 
 /// Collects the keyboard events macroquad replays to an input subscriber
@@ -1129,19 +1191,25 @@ impl EventHandler for KeyEvents {
     fn draw(&mut self) {}
     fn key_down_event(&mut self, keycode: KeyCode, keymods: KeyMods, repeat: bool) {
         self.keys.push(KeyInput::Down {
-            keycode,
+            keycode: keypad_as_main(keycode),
             mods: mods_from(keymods),
             repeat,
         });
     }
     fn key_up_event(&mut self, keycode: KeyCode, keymods: KeyMods) {
         self.keys.push(KeyInput::Up {
-            keycode,
+            keycode: keypad_as_main(keycode),
             mods: mods_from(keymods),
         });
     }
     fn char_event(&mut self, character: char, _keymods: KeyMods, _repeat: bool) {
         self.keys.push(KeyInput::Char(character));
+    }
+    fn ime_preedit_event(&mut self, text: &str) {
+        self.keys.push(KeyInput::Preedit(text.to_owned()));
+    }
+    fn ime_commit_event(&mut self, text: &str) {
+        self.keys.push(KeyInput::Commit(text.to_owned()));
     }
     fn mouse_wheel_event(&mut self, _x: f32, y: f32) {
         self.wheel += wheel_notches(y);
@@ -1222,6 +1290,10 @@ struct Input {
     mouse_captured: bool,
     /// This frame's wheel travel in notches, from the input stream.
     wheel: f32,
+    /// Where the input method's candidate window opens (ADR 0015), and
+    /// the area last given to the window, so it's sent only on a change.
+    caret: term::ime::Caret,
+    ime_area: Option<(i32, i32, i32, i32)>,
 }
 impl Input {
     fn new() -> Result<Self> {
@@ -1247,6 +1319,8 @@ impl Input {
             #[cfg(windows)]
             mouse_captured: false,
             wheel: 0.0,
+            caret: Default::default(),
+            ime_area: None,
         })
     }
 
@@ -1292,9 +1366,16 @@ impl Input {
                         self.drop_chars = true;
                         continue;
                     }
+                    // Keypad '+' is egui's Plus, which tai-gui's shortcut
+                    // table reads as '=' (font bigger).
+                    let shortcut_key = if keycode == KeyCode::KpAdd {
+                        KeyCode::Equal
+                    } else {
+                        keycode
+                    };
                     if !repeat
                         && let Some(shortcut) =
-                            shortcuts::action_for(keycode, mods, cfg!(target_os = "macos"))
+                            shortcuts::action_for(shortcut_key, mods, cfg!(target_os = "macos"))
                     {
                         self.actions.push(shortcut);
                         self.swallowed.push(keycode);
@@ -1324,9 +1405,19 @@ impl Input {
                     }
 
                     // A key tai has no mapping for: its character, if any,
-                    // goes to the pty as plain text.
+                    // goes to the pty as plain text. Not in a Ctrl or Cmd
+                    // chord (keypad '*' with Ctrl), which types nothing in
+                    // tai-gui: egui-winit sends no text with Ctrl or Cmd.
+                    // Ctrl with Alt is AltGr on Windows and keeps its text.
                     let Some((key, ucp)) = Self::key_for(keycode) else {
-                        self.response.extend_from_slice(lead.as_bytes());
+                        let altgr = cfg!(windows) && mods.contains(key::Mods::ALT);
+                        let chord = (mods.contains(key::Mods::CTRL) && !altgr)
+                            || mods.contains(key::Mods::SUPER);
+                        if chord {
+                            self.drop_chars = true;
+                        } else {
+                            self.response.extend_from_slice(lead.as_bytes());
+                        }
                         continue;
                     };
                     self.pending_key = Some(PendingKey {
@@ -1356,9 +1447,23 @@ impl Input {
                             ucp,
                             mods,
                             text: None,
+                            composing: false,
                         };
                         self.keys.encode(terminal, k, &mut self.response)?;
                     }
+                }
+                // The input method's text being composed, drawn at the
+                // cursor (src/term/rows.rs); an empty one ends it.
+                KeyInput::Preedit(text) => {
+                    self.keys.set_preedit(Some(&text));
+                }
+                // Its result: typed input, through the encoder as Ghostty
+                // sends it (src/term/keys.rs). The key that ended the
+                // composition sent nothing of its own.
+                KeyInput::Commit(text) => {
+                    self.flush_pending_key(terminal)?;
+                    self.flush_lead_text();
+                    self.keys.commit(terminal, &text, &mut self.response)?;
                 }
                 KeyInput::Char(ch) => {
                     // Windows also reports Ctrl+letter, Enter, Tab and
@@ -1418,6 +1523,28 @@ impl Input {
         Ok(())
     }
 
+    /// Tell the window where the input method's candidate window opens:
+    /// the cursor's cell, once the cursor has settled there
+    /// (src/term/ime.rs), in client pixels. Sent only when it moves:
+    /// moving it while an input method forwards keys garbles them on X11
+    /// (winit #4777, seen in tai-gui).
+    fn place_ime(&mut self, cursor: Option<(u16, u16)>, dims: Dimensions) {
+        let Some((col, row)) = self.caret.update(cursor) else {
+            return;
+        };
+        let px = |v: f32| (v * dims.dpi_scale).round() as i32;
+        let area = (
+            px(PADDING + f32::from(col) * dims.cell_width),
+            px(PADDING + f32::from(row) * dims.cell_height),
+            px(dims.cell_width),
+            px(dims.cell_height),
+        );
+        if self.ime_area != Some(area) {
+            self.ime_area = Some(area);
+            macroquad::miniquad::window::set_ime_area(area.0, area.1, area.2, area.3);
+        }
+    }
+
     /// Characters with no key press after them (a key reported only as a
     /// character): write them as they are.
     fn flush_lead_text(&mut self) {
@@ -1470,6 +1597,7 @@ impl Input {
             ucp: pending.ucp,
             mods: pending.mods,
             text,
+            composing: false,
         };
         self.keys.encode(terminal, k, &mut self.response)
     }
@@ -1601,7 +1729,7 @@ impl Input {
     /// i.e. character the key produces with no modifiers on a US layout. The
     /// Kitty keyboard protocol requires this to identify keys. Returns NUL
     /// for keys that don't have a natural codepoint (arrows, F-keys, etc.).
-    const ALL_KEYS: [(KeyCode, Key, char); 75] = [
+    const ALL_KEYS: [(KeyCode, Key, char); 74] = [
         (KeyCode::A, Key::A, 'a'),
         (KeyCode::B, Key::B, 'b'),
         (KeyCode::C, Key::C, 'c'),
@@ -1676,7 +1804,6 @@ impl Input {
         (KeyCode::F10, Key::F10, '\0'),
         (KeyCode::F11, Key::F11, '\0'),
         (KeyCode::F12, Key::F12, '\0'),
-        (KeyCode::KpEnter, Key::NumpadEnter, '\0'),
     ];
 }
 
@@ -1694,8 +1821,8 @@ fn pointer_pane(dims: Dimensions) -> term::pointer::Pane {
 
 /// Configuration for macroquad.
 ///
-/// By default the window is resizable and DPI-aware,
-/// while prioritizing Wayland over X11 on Linux.
+/// The window is resizable and DPI-aware, and on Linux it is an X11
+/// window, through XWayland on a Wayland session.
 /// OpenGL on every platform: the cell renderer has no Metal shaders, and
 /// macroquad's Metal backend leaked GPU memory on the macOS dev host (about
 /// 1.2 MB/s while htop redrew) where OpenGL stayed flat (ADR 0012).
@@ -1705,8 +1832,13 @@ fn macroquad_conf() -> Conf {
         window_resizable: true,
         high_dpi: true,
         platform: conf::Platform {
-            // Default to Wayland and fallback to X11 on Linux.
-            linux_backend: conf::LinuxBackend::WaylandWithX11Fallback,
+            // X11 only: miniquad 0.4.11's Wayland backend can't run tai.
+            // Without server-side decorations or a libdecor plugin
+            // (GNOME) it asserts on a missing xdg_toplevel, and its EGL
+            // context is OpenGL ES 2 (no eglBindAPI), where tai needs
+            // desktop OpenGL 3.2. Through XWayland, tai's X11 input
+            // method covers Wayland too (ADR 0015 decision 5).
+            linux_backend: conf::LinuxBackend::X11Only,
             apple_gfx_api: conf::AppleGfxApi::OpenGl,
             ..Default::default()
         },
@@ -1739,8 +1871,30 @@ mod pty;
 
 #[cfg(test)]
 mod tests {
-    use super::{Dimensions, PADDING, wheel_notches};
+    use super::{Dimensions, PADDING, keypad_as_main, wheel_notches};
     use crate::term::pointer::WHEEL_ROWS;
+    use macroquad::input::KeyCode;
+
+    /// The keypad is the main keys, as egui gives it to tai-gui; '+' and
+    /// '*', which egui has no key for, stay keypad keys (text only).
+    #[test]
+    fn the_keypad_is_the_main_keys_as_in_tai_gui() {
+        let pairs = [
+            (KeyCode::Kp0, KeyCode::Key0),
+            (KeyCode::Kp9, KeyCode::Key9),
+            (KeyCode::KpDecimal, KeyCode::Period),
+            (KeyCode::KpDivide, KeyCode::Slash),
+            (KeyCode::KpSubtract, KeyCode::Minus),
+            (KeyCode::KpEqual, KeyCode::Equal),
+            (KeyCode::KpEnter, KeyCode::Enter),
+            (KeyCode::KpAdd, KeyCode::KpAdd),
+            (KeyCode::KpMultiply, KeyCode::KpMultiply),
+            (KeyCode::A, KeyCode::A),
+        ];
+        for (keypad, main) in pairs {
+            assert_eq!(keypad_as_main(keypad), main, "{keypad:?}");
+        }
+    }
 
     #[test]
     fn a_wheel_notch_scrolls_three_rows_on_each_platform() {

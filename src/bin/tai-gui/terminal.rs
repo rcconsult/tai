@@ -153,6 +153,11 @@ pub struct TerminalPane {
     keys: crate::term::keys::Keys,
     /// The key pressed last, waiting for its text.
     pending_key: Option<PendingKey>,
+    /// Where the input method's candidate window opens (ADR 0015).
+    caret: crate::term::ime::Caret,
+    /// Whether the pane had the keyboard last frame, to end a composition
+    /// when it loses it.
+    had_focus: bool,
     atlas: GlyphAtlas,
     /// This pane's GPU objects, its own as its atlas is (gpu.rs).
     gpu: crate::gpu::PaneId,
@@ -169,6 +174,8 @@ pub struct TerminalPane {
     /// Translates Sixel in the pty's output into Kitty images (ADR 0006).
     sixel: crate::sixel::Translator,
     built_for: Option<(Dimensions, Option<(u16, u16)>)>,
+    /// The preedit the instances were built with (ADR 0015).
+    built_preedit: Option<String>,
     /// Each viewport row's instances as last built, so a frame rebuilds
     /// only the rows that changed, as Ghostty's `rebuildRow` does
     /// (src/renderer/generic.zig at a887df42) and the macroquad build's
@@ -297,6 +304,8 @@ impl TerminalPane {
             cell_it: CellIterator::new()?,
             keys: crate::term::keys::Keys::new()?,
             pending_key: None,
+            caret: Default::default(),
+            had_focus: false,
             atlas: GlyphAtlas::new(crate::cells::ATLAS_MAX_HEIGHT),
             gpu: crate::gpu::PaneId::new(),
             instances: Arc::new(Vec::new()),
@@ -306,6 +315,7 @@ impl TerminalPane {
             images_held: Default::default(),
             sixel: crate::sixel::Translator::new(),
             built_for: None,
+            built_preedit: None,
             rows: Vec::new(),
             response: Vec::new(),
             wake_pending,
@@ -472,10 +482,16 @@ impl TerminalPane {
         // they'd reach the shell unseen. A one-line text box gives up the
         // focus on Enter, which would otherwise hand it to the terminal.
         let under_dialog = !ui.ctx().memory(|m| m.allows_interaction(ui.layer_id()));
+        // Only when the pane doesn't have the keyboard: a focus request
+        // interrupts the input method's composition, and on X11 winit does
+        // that by recreating the input context, losing a key still inside
+        // the input method (ADR 0015). egui also reports Space and Enter on
+        // a focused clickable widget as a click (context.rs,
+        // FAKE_PRIMARY_CLICKED), so typing them asked again every time.
+        let want_focus = std::mem::take(&mut self.want_focus);
         if !under_dialog
-            && (std::mem::take(&mut self.want_focus)
-                || response.clicked()
-                || !ui.ctx().memory(|m| m.focused().is_some()))
+            && !response.has_focus()
+            && (want_focus || response.clicked() || !ui.ctx().memory(|m| m.focused().is_some()))
         {
             response.request_focus();
         }
@@ -546,7 +562,14 @@ impl TerminalPane {
             });
         }
 
-        if response.has_focus() && !under_dialog && !self.exited() {
+        let focused = response.has_focus() && !under_dialog && !self.exited();
+        if self.had_focus && !focused {
+            // A composition can't go on without the keyboard, and keys held
+            // now are released where the pane doesn't see it.
+            self.keys.focus_lost();
+        }
+        self.had_focus = focused;
+        if focused {
             let (events, held) = ui.input(|i| (i.events.clone(), i.modifiers));
             for event in &events {
                 if let Err(e) = self.handle_event(event, held) {
@@ -597,6 +620,32 @@ impl TerminalPane {
                 }
             }
             Err(e) => tracing::warn!("render: {e}"),
+        }
+        // Input methods and dead keys (ADR 0015): while the pane has the
+        // keyboard, egui-winit lets winit's input method see the keys, and
+        // its candidate window opens at the cursor's cell once the cursor
+        // has settled there (src/term/ime.rs).
+        if focused {
+            let cursor = self.built_for.and_then(|(_, cursor)| cursor);
+            if let Some((col, row)) = self.caret.update(cursor) {
+                let d = self.dims;
+                let cell = egui::Rect::from_min_size(
+                    rect.min
+                        + egui::vec2(
+                            PADDING + f32::from(col) * d.cell_width,
+                            PADDING + f32::from(row) * d.cell_height,
+                        ),
+                    egui::vec2(d.cell_width, d.cell_height),
+                );
+                ui.ctx().output_mut(|o| {
+                    o.ime = Some(egui::output::IMEOutput {
+                        purpose: egui::IMEPurpose::Terminal,
+                        rect: cell,
+                        cursor_rect: cell,
+                        should_interrupt_composition: false,
+                    });
+                });
+            }
         }
         let atlas = self.atlas.take_dirty_rows().map(|(start, end)| {
             let (w, h) = self.atlas.size();
@@ -739,9 +788,16 @@ impl TerminalPane {
         };
         let dirty = snapshot.dirty()?;
         let key = Some((self.dims, cursor));
-        if !force && dirty == Dirty::Clean && self.built_for == key {
+        let preedit = self.keys.preedit();
+        if !force
+            && dirty == Dirty::Clean
+            && self.built_for == key
+            && self.built_preedit.as_deref() == preedit
+        {
             return Ok(false);
         }
+        self.built_preedit = preedit.map(str::to_owned);
+        let cols = snapshot.cols()?;
         let old_cursor_row = self.built_for.and_then(|(_, c)| c).map(|(_, y)| y);
         let full = force
             || dirty == Dirty::Full
@@ -775,12 +831,18 @@ impl TerminalPane {
                         color: cursor_color,
                     }
                 });
+                // The preedit, laid out on the cursor's row (src/term/ime.rs).
+                let preedit_cells = match (on_row, self.built_preedit.as_deref()) {
+                    (Some(c), Some(p)) => crate::term::ime::layout(p, c.col, cols),
+                    _ => Vec::new(),
+                };
                 cached.read = crate::term::rows::read_row(
                     row,
                     &mut self.cell_it,
                     &colors,
                     &self.coverage,
                     on_row,
+                    &preedit_cells,
                     &mut text,
                 )?;
                 cached.bg.clear();
@@ -842,6 +904,17 @@ impl TerminalPane {
         for row in &self.rows {
             out.extend_from_slice(&row.bg);
         }
+        // Lines under cells: the preedit's (src/term/rows.rs).
+        out.extend(
+            crate::term::rows::underline_rects(
+                &self.rows,
+                dims.cell_width,
+                dims.cell_height,
+                dims.baseline,
+            )
+            .into_iter()
+            .map(|(rect, color)| Instance::solid(rect, rgba(color))),
+        );
         self.text_start = out.len() as u32;
         for row in &self.rows {
             out.extend_from_slice(&row.text);
@@ -934,6 +1007,16 @@ impl TerminalPane {
                     self.typed = true;
                 }
             },
+            // The input method's text being composed, drawn at the cursor;
+            // an empty one ends the composition.
+            egui::Event::Ime(egui::ImeEvent::Preedit { text, .. }) => {
+                self.keys.set_preedit(Some(text));
+            }
+            // Its result, typed input for the program (src/term/keys.rs).
+            egui::Event::Ime(egui::ImeEvent::Commit(text)) => {
+                self.typed = true;
+                self.keys.commit(&self.terminal, text, &mut self.response)?;
+            }
             egui::Event::Paste(text) => {
                 let bracketed = self.terminal.mode(Mode::BRACKETED_PASTE)?;
                 self.response
@@ -954,12 +1037,19 @@ impl TerminalPane {
             }
             egui::Event::Key {
                 key,
+                physical_key,
                 pressed,
                 repeat,
                 modifiers,
                 ..
             } => {
-                let Some((k, ucp)) = key_for(*key) else {
+                // egui names some shifted keys by their character (Shift+=
+                // is Plus, Shift+; is Colon), which have no key of their
+                // own: the physical key is the one pressed, as tai and
+                // Ghostty identify it (the key, its unshifted character,
+                // Shift in the modifiers).
+                let Some((k, ucp)) = key_for(*key).or_else(|| physical_key.and_then(key_for))
+                else {
                     return Ok(());
                 };
                 let mods = mods_from(*modifiers);
@@ -1022,6 +1112,7 @@ impl TerminalPane {
             ucp,
             mods,
             text,
+            composing: false,
         };
         self.keys.encode(&self.terminal, k, &mut self.response)
     }
