@@ -3,6 +3,8 @@
 - **Status:** Proposed 2026-11-29. The owner chose workspace tabs as the
   next item on ADR 0011's list and settled the three questions below
   (what a workspace owns, how aliases are scoped, the keys) the same day.
+  The macOS session reviewed it from the sources (keys, menus, input
+  methods); its live key check and the Linux review are pending.
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
 - **Related:** [ADR 0011](0011-native-gui-egui.md) (tai-gui; "workspace
@@ -65,12 +67,32 @@ panes in one window and switch between them; tmux has sessions.
    pairs a key with the text that follows it (ADR 0014 step 5), so the
    decision is made once the key's text, if any, has come. Linux (AltGr
    is its own modifier there) and macOS (Cmd+Ctrl) don't have this case.
+
+   The keys follow the shortcut rule of ADR 0014 step 5: their press,
+   repeats and release never reach a program, or a Kitty-protocol program
+   gets a release with no press. They're handled in egui, never as
+   AppKit menu key equivalents, which would take keys before the panes.
+
+   On macOS (macOS session's review): Cmd+Ctrl+1…9 and Cmd+Ctrl+N have no
+   system or AppKit default. Mac laptop keyboards have no PageUp/PageDown
+   (they're Fn+Up/Down), so macOS also gets a previous/next pair without
+   Fn, Cmd+Ctrl+Left/Right, if a live check shows Spaces and Mission
+   Control (Ctrl+arrows) don't take it with Cmd added. Don't add Shift
+   variants on 3, 4 or 5 (Shift+Cmd+Ctrl+3/4 are screenshot keys), and
+   keep clear of Cmd+Ctrl+Q (lock screen), Cmd+Ctrl+D (look up) and
+   Cmd+Ctrl+Space (the emoji picker).
 5. **A new workspace** starts with the starting layout (chat, a terminal
    and preview) in the folder of the workspace it was opened from, or the
    launch folder for the first.
-6. **Nothing is restored** when tai-gui starts again, as for terminals
+6. **Switching is like losing the focus** for the workspace left: its
+   terminals end any composition and forget held keys
+   (`Keys::focus_lost`, ADR 0015), and only the shown workspace's focused
+   pane tells the input method where the cursor is. Text the emoji picker
+   or dictation commits after a switch goes to the pane that has the
+   focus then.
+7. **Nothing is restored** when tai-gui starts again, as for terminals
    (ADR 0013 decision 5); saving workspaces is a later decision.
-7. **Order of work**, each step checked on all three hosts:
+8. **Order of work**, each step checked on all three hosts:
    1. split `App` into a window part (terminals and their aliases, the
       engine, quitting) and a `Workspace` part (dock, chat, runs, images,
       texts, zoom, hidden tabs, last terminal), with one workspace, so
@@ -108,6 +130,9 @@ panes in one window and switch between them; tmux has sessions.
   panes don't draw, but their terminals' state updates.
 - Ctrl+Alt+PageUp/PageDown or Ctrl+Alt+digits may be taken by a desktop
   environment on Linux before tai sees them.
+- If tai-gui ever opens a second window on macOS, native window tabs
+  (`set_allows_automatic_window_tabbing`) stay off, so no second tab bar
+  appears beside the workspace strip.
 
 ## Triggers to revisit
 
