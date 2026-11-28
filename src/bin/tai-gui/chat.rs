@@ -71,6 +71,12 @@ enum Entry {
     /// A ppxai command that failed: its result as Markdown, shown in the
     /// error colour.
     Failed(String),
+    /// The offer to restore ppxai's last session, when its `auto_restore`
+    /// is `prompt`; `answered` once Restore or Start fresh was pressed.
+    Restore {
+        last: ppxai::LastSession,
+        answered: bool,
+    },
     /// A command that needs a choice or a reply before it goes on
     /// (`prompt_quick_pick`, `prompt_text`), shown in the conversation as
     /// the web app does.
@@ -221,6 +227,9 @@ pub struct ChatPane {
     /// than send (found on Linux: after an argument's space ppxai offers
     /// the folders again, and Enter could never send).
     navigated: bool,
+    /// Offer to restore ppxai's last session when the engine is ready: the
+    /// first workspace's chat, when tai-gui starts.
+    offer_restore: bool,
     /// Give the box the focus, with the caret at the end, next frame: the
     /// Files pane added a reference.
     focus_input: bool,
@@ -489,6 +498,11 @@ enum Done {
     Picked(Vec<std::path::PathBuf>),
     /// The slot's state when the chat starts, `GET /state`.
     State(Result<ppxai::StateSync, String>),
+    /// ppxai's `auto_restore` setting and its last session, asked when
+    /// the chat that offers a restore starts.
+    LastSession(Result<(ppxai::AutoRestore, Option<ppxai::LastSession>), String>),
+    /// A session restored or loaded into the slot.
+    Restored(Result<ppxai::Restored, String>),
     /// Suggestions for the text before the caret that was asked about.
     Completed(String, Result<Vec<ppxai::Completion>, String>),
 }
@@ -718,7 +732,10 @@ impl Picker {
         provider: Option<String>,
         model: Option<String>,
     ) {
-        if self.switching.is_some() {
+        // Before the providers arrive there's nothing to sync: their load
+        // reads ppxai's current provider itself, and loading models now
+        // would replace that load (the pickers disappeared once so).
+        if self.switching.is_some() || self.providers.is_empty() {
             return;
         }
         if let Some(id) = provider
@@ -962,6 +979,7 @@ impl ChatPane {
             asked: None,
             navigated: false,
             focus_input: false,
+            offer_restore: false,
             list_rect: None,
             turn: None,
             tools: None,
@@ -990,6 +1008,38 @@ impl ChatPane {
     }
 
     /// Start the conversation in `folder` once the engine slot is made.
+    /// Offer to restore ppxai's last session once the engine is ready, as
+    /// ppxai's `auto_restore` says (the web app's `checkSessionRestore`).
+    pub fn offer_restore(&mut self) {
+        self.offer_restore = true;
+    }
+
+    /// Restore ppxai's last session (`None`) or load the saved session
+    /// `name` into this chat's slot; the conversation shown is replaced.
+    pub fn load_session(&mut self, name: Option<String>, ctx: &egui::Context) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        if self.turn.is_some() || self.running {
+            self.entries.push(Entry::Error(
+                "A session can't be loaded while an answer is running".into(),
+            ));
+            return;
+        }
+        self.job(ctx, "chat-load-session", move || {
+            Done::Restored(match name {
+                Some(name) => client.load_session(&name),
+                None => client.restore_last(),
+            })
+        });
+    }
+
+    /// Whether a session can be loaded now: the engine is ready and no
+    /// answer is running.
+    pub fn can_load(&self) -> bool {
+        self.client.is_some() && self.turn.is_none() && !self.running
+    }
+
     pub fn start_in(&mut self, folder: Option<String>) {
         self.start_folder = folder;
     }
@@ -1013,6 +1063,16 @@ impl ChatPane {
                     self.job(ctx, "chat-commands", move || Done::Roster(asked.commands()));
                     let asked = client.clone();
                     self.job(ctx, "chat-state", move || Done::State(asked.state()));
+                    if std::mem::take(&mut self.offer_restore) {
+                        let asked = client.clone();
+                        self.job(ctx, "chat-last-session", move || {
+                            Done::LastSession(
+                                asked
+                                    .auto_restore()
+                                    .and_then(|mode| Ok((mode, asked.last_session()?))),
+                            )
+                        });
+                    }
                     self.context_stale = true;
                     // The conversation works where tai-gui was started, as
                     // a terminal would; ppxai's own default is the home
@@ -1249,6 +1309,7 @@ impl ChatPane {
                         );
                     }
                     let mut resume = None;
+                    let mut restore = false;
                     for (n, entry) in self.entries.iter_mut().enumerate() {
                         match entry {
                             Entry::Prompt(text) => {
@@ -1283,6 +1344,32 @@ impl ChatPane {
                                     CommonMarkViewer::new().show(ui, &mut self.markdown, markdown);
                                 });
                             }
+                            Entry::Restore { last, answered } => {
+                                ui.add_space(4.0);
+                                let what = if last.interrupted {
+                                    "Restore the interrupted session"
+                                } else {
+                                    "Restore the last session"
+                                };
+                                ui.label(format!(
+                                    "{what} {} ({} messages)?",
+                                    last.name, last.messages
+                                ));
+                                if !*answered {
+                                    ui.horizontal(|ui| {
+                                        if ui
+                                            .add_enabled(ready, egui::Button::new("Restore"))
+                                            .clicked()
+                                        {
+                                            *answered = true;
+                                            restore = true;
+                                        }
+                                        if ui.button("Start fresh").clicked() {
+                                            *answered = true;
+                                        }
+                                    });
+                                }
+                            }
                             Entry::Question(question) => {
                                 ui.add_space(4.0);
                                 if let Some(args) = ui
@@ -1304,6 +1391,9 @@ impl ChatPane {
                         && let Some(client) = client.clone()
                     {
                         self.resume(line, depth, client, ui.ctx());
+                    }
+                    if restore {
+                        self.load_session(None, ui.ctx());
                     }
                     let mut stop = false;
                     if let Some(turn) = &mut self.turn {
@@ -2265,6 +2355,37 @@ impl ChatPane {
                 Done::Context(Err(why)) => tracing::warn!("chat: context info: {why}"),
                 Done::KeptAlive(Ok(_)) => {}
                 Done::Picked(paths) => self.attach_paths(paths),
+                Done::LastSession(Ok((mode, Some(last)))) => match mode {
+                    ppxai::AutoRestore::Never => {}
+                    ppxai::AutoRestore::Always => self.load_session(None, ctx),
+                    ppxai::AutoRestore::Prompt => self.entries.push(Entry::Restore {
+                        last,
+                        answered: false,
+                    }),
+                },
+                Done::LastSession(Ok((_, None))) => {}
+                Done::LastSession(Err(why)) => tracing::warn!("chat: last session: {why}"),
+                Done::Restored(Ok(restored)) => {
+                    // The slot holds the restored conversation now; what
+                    // was shown belonged to the one it replaced. ppxai has
+                    // no route yet that returns the messages to show
+                    // (docs/upstream/ppxai-completion-and-terminal-notes.md,
+                    // item 4), so a line says what came back.
+                    self.entries.clear();
+                    self.entries.push(Entry::Note(format!(
+                        "Restored session {} ({} messages); the model has the earlier \
+                         conversation",
+                        restored.name, restored.messages
+                    )));
+                    self.apply_state(restored.state, ctx, false);
+                    self.context_stale = true;
+                    if let Some(client) = self.client.clone() {
+                        self.job(ctx, "chat-state", move || Done::State(client.state()));
+                    }
+                }
+                Done::Restored(Err(why)) => self
+                    .entries
+                    .push(Entry::Error(format!("The session wasn't restored: {why}"))),
                 // Only the vision flag: the folder, the tools and the
                 // pickers load themselves when the chat starts, and the
                 // model picker, synced before its providers arrive, would

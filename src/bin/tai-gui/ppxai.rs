@@ -204,6 +204,59 @@ impl Client {
         }
     }
 
+    /// How ppxai's config says to restore the last session when a client
+    /// starts: `auto_restore` in `GET /status` (ppxai
+    /// `config/features.py`, `get_auto_restore_mode`).
+    pub fn auto_restore(&self) -> Result<AutoRestore, String> {
+        match self.link.get("/status")? {
+            (200, text) => Ok(match json(&text)?["auto_restore"].as_str() {
+                Some("always") => AutoRestore::Always,
+                Some("never") => AutoRestore::Never,
+                _ => AutoRestore::Prompt,
+            }),
+            (status, text) => Err(format!("/status: {status}: {}", detail(&text))),
+        }
+    }
+
+    /// The last session ppxai saved, `GET /sessions/last`, if any.
+    pub fn last_session(&self) -> Result<Option<LastSession>, String> {
+        match self.link.get("/sessions/last")? {
+            (200, text) => Ok(LastSession::parse(&json(&text)?["last_session"])),
+            (status, text) => Err(format!("/sessions/last: {status}: {}", detail(&text))),
+        }
+    }
+
+    /// Restore the last session into this slot, `POST /sessions/restore`.
+    pub fn restore_last(&self) -> Result<Restored, String> {
+        let body = serde_json::json!({});
+        match self
+            .link
+            .post_json("/sessions/restore", &body, CALL_TIMEOUT)?
+        {
+            (200, text) => Ok(Restored::parse(&json(&text)?)),
+            (status, text) => Err(format!("{status}: {}", detail(&text))),
+        }
+    }
+
+    /// Load the saved session `name` into this slot,
+    /// `POST /sessions/load/{name}`.
+    pub fn load_session(&self, name: &str) -> Result<Restored, String> {
+        let body = serde_json::json!({});
+        let path = format!("/sessions/load/{}", encode(name));
+        match self.link.post_json(&path, &body, CALL_TIMEOUT)? {
+            (200, text) => Ok(Restored::parse(&json(&text)?)),
+            (status, text) => Err(format!("{name}: {status}: {}", detail(&text))),
+        }
+    }
+
+    /// The saved sessions, `GET /sessions`.
+    pub fn sessions(&self) -> Result<Vec<SavedSession>, String> {
+        match self.link.get("/sessions")? {
+            (200, text) => Ok(SavedSession::parse_list(&json(&text)?)),
+            (status, text) => Err(format!("/sessions: {status}: {}", detail(&text))),
+        }
+    }
+
     /// A folder's entries, `GET /files/list` (ppxai
     /// `server/routes/files.py`): folders first, without hidden files or
     /// the folders ppxai's file tree ignores. `path` is absolute or
@@ -707,6 +760,91 @@ impl CommandOutcome {
                 })
                 .flatten(),
         }
+    }
+}
+
+/// ppxai's `auto_restore` setting: restore the last session silently, ask,
+/// or never.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AutoRestore {
+    Always,
+    Prompt,
+    Never,
+}
+
+/// The last session ppxai saved, from `GET /sessions/last`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LastSession {
+    pub name: String,
+    pub messages: u64,
+    /// It was saved while a turn was running: tai or ppxai stopped
+    /// mid-answer.
+    pub interrupted: bool,
+}
+
+impl LastSession {
+    fn parse(v: &Value) -> Option<Self> {
+        Some(Self {
+            name: v["name"].as_str().filter(|n| !n.is_empty())?.to_string(),
+            messages: v["message_count"].as_u64().unwrap_or(0),
+            interrupted: v["dirty"].as_bool().unwrap_or(false),
+        })
+    }
+}
+
+/// A session restored or loaded into a slot: its name, its size, and the
+/// state it brought back (folder, tools, provider, model).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Restored {
+    pub name: String,
+    pub messages: u64,
+    pub state: StateSync,
+}
+
+impl Restored {
+    fn parse(v: &Value) -> Self {
+        let mut state = StateSync::from_fields(v);
+        for event in v["events"].as_array().into_iter().flatten() {
+            state.merge_event(event);
+        }
+        Self {
+            name: v["name"].as_str().unwrap_or_default().to_string(),
+            messages: v["message_count"].as_u64().unwrap_or(0),
+            state,
+        }
+    }
+}
+
+/// A saved session, from `GET /sessions`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SavedSession {
+    pub name: String,
+    pub messages: u64,
+    pub provider: String,
+    pub model: String,
+    /// ISO 8601, as ppxai wrote it.
+    pub saved_at: Option<String>,
+    pub created_at: Option<String>,
+}
+
+impl SavedSession {
+    fn parse_list(v: &Value) -> Vec<Self> {
+        let text = |s: &Value| s.as_str().filter(|t| !t.is_empty()).map(str::to_string);
+        v["sessions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| {
+                Some(Self {
+                    name: text(&s["name"])?,
+                    messages: s["message_count"].as_u64().unwrap_or(0),
+                    provider: text(&s["provider"]).unwrap_or_default(),
+                    model: text(&s["model"]).unwrap_or_default(),
+                    saved_at: text(&s["saved_at"]),
+                    created_at: text(&s["created_at"]),
+                })
+            })
+            .collect()
     }
 }
 
@@ -1862,6 +2000,32 @@ mod tests {
 
     // The shapes below are the ones ppxai's fence pins
     // (tests/test_run_session_contract.py at 0fad3066).
+
+    /// A restore's fields and its drained state events; the last
+    /// session's pointer; the saved list.
+    #[test]
+    fn sessions_parse() {
+        let r = super::Restored::parse(&serde_json::json!({
+            "name": "s1", "restored": true, "provider": "p", "model": "m",
+            "working_dir": "/w", "tools_enabled": true, "message_count": 12,
+            "events": [{"type": "state_sync", "data": {"model": "m2", "model_supports_vision": true}}]}));
+        assert_eq!(r.name, "s1");
+        assert_eq!(r.messages, 12);
+        assert_eq!(r.state.working_dir.as_deref(), Some("/w"));
+        assert_eq!(r.state.tools_enabled, Some(true));
+        assert_eq!(r.state.model.as_deref(), Some("m2"));
+        assert_eq!(r.state.vision, Some(true));
+        let last = super::LastSession::parse(
+            &serde_json::json!({"name": "s1", "dirty": true, "message_count": 3}),
+        );
+        assert_eq!(last.map(|l| (l.messages, l.interrupted)), Some((3, true)));
+        assert_eq!(super::LastSession::parse(&serde_json::Value::Null), None);
+        let list = super::SavedSession::parse_list(&serde_json::json!({"sessions": [
+            {"name": "a", "message_count": 2, "provider": "p", "model": "m", "saved_at": "2026-11-28T10:00:00"},
+            {"message_count": 1}]}));
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].saved_at.as_deref(), Some("2026-11-28T10:00:00"));
+    }
 
     /// `POST /complete`'s items; one without `text` is skipped.
     #[test]
