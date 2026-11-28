@@ -487,6 +487,18 @@ impl Client {
         }
     }
 
+    /// Suggestions for the text before the caret, `POST /complete`: `@`
+    /// references (files, `@git`, `@tree`, …) and slash commands'
+    /// arguments (paths, models, run ids), as the web app asks (ppxai
+    /// `server/routes/completion.py`, `engine/completion.py`).
+    pub fn complete(&self, before: &str) -> Result<Vec<Completion>, String> {
+        let body = serde_json::json!({ "buffer": before, "cursor": -1, "client": COMMAND_CLIENT });
+        match self.link.post_json("/complete", &body, CALL_TIMEOUT)? {
+            (200, text) => Ok(Completion::parse_list(&json(&text)?)),
+            (status, text) => Err(format!("/complete: {status}: {}", detail(&text))),
+        }
+    }
+
     /// ppxai's slash commands as this client sees them, `GET /commands`.
     pub fn commands(&self) -> Result<Roster, String> {
         let path = format!("/commands?client={COMMAND_CLIENT}");
@@ -681,6 +693,50 @@ impl CommandOutcome {
                 })
                 .flatten(),
         }
+    }
+}
+
+/// One suggestion from `POST /complete` (ppxai `engine/completion.py`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Completion {
+    /// What replaces the typed part.
+    pub text: String,
+    /// What the list shows.
+    pub display: String,
+    pub description: String,
+    /// A folder: no space after it, so the path can go on.
+    pub dir: bool,
+    /// Where the typed part starts, in characters back from the caret
+    /// (negative).
+    pub replace_start: i64,
+}
+
+impl Completion {
+    fn parse_list(v: &Value) -> Vec<Self> {
+        v["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                let mut text = item["text"].as_str()?.to_string();
+                let description = item["description"].as_str().unwrap_or_default();
+                // A file's `text` is `@<name>` and its path is only in
+                // `description` (ppxai engine/completion.py,
+                // `_complete_at_query`), so a file below the folder would
+                // be referred to by its name alone. Its path, with forward
+                // slashes, which ppxai's @ pattern needs.
+                if item["kind"] == "file_ref" && !description.is_empty() {
+                    text = format!("@{}", description.replace('\\', "/"));
+                }
+                Some(Self {
+                    display: item["display"].as_str().unwrap_or(&text).to_string(),
+                    description: description.to_string(),
+                    dir: item["kind"] == "dir",
+                    replace_start: item["replace_start"].as_i64().unwrap_or(0),
+                    text,
+                })
+            })
+            .collect()
     }
 }
 
@@ -1759,6 +1815,22 @@ mod tests {
 
     // The shapes below are the ones ppxai's fence pins
     // (tests/test_run_session_contract.py at 0fad3066).
+
+    /// `POST /complete`'s items; one without `text` is skipped.
+    #[test]
+    fn completions_parse() {
+        let items = super::Completion::parse_list(&serde_json::json!({"items": [
+            {"text": "@src/", "display": "src/", "kind": "dir", "replace_start": -3},
+            {"text": "@git", "description": "git status", "kind": "context", "replace_start": -2},
+            {"text": "@b.rs", "display": "b.rs", "description": "src\\a\\b.rs", "kind": "file_ref"},
+            {"display": "no text"}]}));
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[2].text, "@src/a/b.rs");
+        assert!(items[0].dir);
+        assert_eq!(items[0].display, "src/");
+        assert_eq!(items[1].display, "@git");
+        assert_eq!(items[1].replace_start, -2);
+    }
 
     #[test]
     fn a_run_reads_its_conversation_and_merge_time() {
