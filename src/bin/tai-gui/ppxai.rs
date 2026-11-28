@@ -204,6 +204,20 @@ impl Client {
         }
     }
 
+    /// A folder's entries, `GET /files/list` (ppxai
+    /// `server/routes/files.py`): folders first, without hidden files or
+    /// the folders ppxai's file tree ignores. `path` is absolute or
+    /// relative to the working directory.
+    pub fn list_files(&self, path: &str) -> Result<Listing, String> {
+        match self
+            .link
+            .get(&format!("/files/list?path={}", encode(path)))?
+        {
+            (200, text) => Ok(Listing::parse(&json(&text)?)),
+            (status, text) => Err(format!("{path}: {status}: {}", detail(&text))),
+        }
+    }
+
     /// Make `path` the slot's working directory, `POST
     /// /context/working_dir`: where chat's tools and `/task` runs resolve
     /// files. ppxai expands `~`, resolves a relative path against the
@@ -692,6 +706,39 @@ impl CommandOutcome {
                     })
                 })
                 .flatten(),
+        }
+    }
+}
+
+/// A folder's entries from `GET /files/list`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listing {
+    pub files: Vec<FileEntry>,
+}
+
+/// One entry of a folder; a folder's name ends in `/`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub size: Option<u64>,
+}
+
+impl Listing {
+    fn parse(v: &Value) -> Self {
+        Self {
+            files: v["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|f| {
+                    Some(FileEntry {
+                        name: f["name"].as_str()?.to_string(),
+                        is_dir: f["is_dir"].as_bool().unwrap_or(false),
+                        size: f["size"].as_u64(),
+                    })
+                })
+                .collect(),
         }
     }
 }

@@ -4,7 +4,7 @@
 
 use egui_dock::DockState;
 
-use crate::{Tab, TermId, chat, initial_layout, runs, textview};
+use crate::{Tab, TermId, chat, files, initial_layout, runs, textview};
 
 pub struct Workspace {
     /// Its name in the strip.
@@ -28,6 +28,8 @@ pub struct Workspace {
     pub editors: Vec<(TermId, Option<TermId>)>,
     pub chat: chat::ChatPane,
     pub runs: runs::RunsPane,
+    /// The chat's working folder as a tree.
+    pub files: files::FilesPane,
     /// The images opened in tabs, which `Tab::Image` indexes.
     pub images: Vec<std::path::PathBuf>,
     /// The text files `/show` opened, which `Tab::Text` indexes.
@@ -49,6 +51,7 @@ impl Workspace {
             editors: Vec::new(),
             chat: chat::ChatPane::new(),
             runs: runs::RunsPane::default(),
+            files: files::FilesPane::default(),
             images: Vec::new(),
             texts: Vec::new(),
         }
