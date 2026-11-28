@@ -33,6 +33,8 @@ pub enum FileAction {
     Attach(PathBuf),
     /// A new terminal in this folder.
     Terminal(String),
+    /// A PDF or Office document, opened in the system's app (opener.rs).
+    OpenDocument(PathBuf),
 }
 
 type Slot = Arc<Mutex<Option<Result<Listing, String>>>>;
@@ -168,6 +170,11 @@ impl FilesPane {
                     } else {
                         self.open.insert(full.clone());
                     }
+                } else if crate::opener::is_document(Path::new(&full)) {
+                    // ppxai's /show can't read Office files, and a PDF goes
+                    // to the system's viewer anyway.
+                    self.actions
+                        .push(FileAction::OpenDocument(PathBuf::from(&full)));
                 } else {
                     let time = ui.input(|i| i.time);
                     self.pending_show = Some((self.relative(&full), time));
