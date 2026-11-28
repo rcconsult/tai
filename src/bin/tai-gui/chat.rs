@@ -282,6 +282,9 @@ pub struct ChatPane {
     input_focused: bool,
     picker: Picker,
     markdown: CommonMarkCache,
+    /// This conversation's images: web consent, hosts, folder
+    /// (answer_images.rs); the workspace's run panes draw with it too.
+    pub images: crate::answer_images::Images,
     fonts: ChatFonts,
 }
 
@@ -1005,6 +1008,7 @@ impl ChatPane {
             opened: Vec::new(),
             picker: Picker::default(),
             markdown: CommonMarkCache::default(),
+            images: crate::answer_images::Images::default(),
             fonts: ChatFonts::default(),
             kept_alive: std::time::Instant::now(),
             start_folder: None,
@@ -1154,7 +1158,7 @@ impl ChatPane {
                     // meter is read again (found on macOS).
                     self.context_stale = true;
                 }
-                web_images_bar(ui);
+                web_images_bar(ui, &mut self.images);
                 if let Some(client) = &client {
                     self.controls(ui, client, busy);
                 }
@@ -1330,7 +1334,14 @@ impl ChatPane {
                                 ui.label(egui::RichText::new(text.as_str()).strong());
                             }
                             Entry::Answer(reply) => {
-                                show_reply(ui, &mut self.markdown, n, reply, false);
+                                show_reply(
+                                    ui,
+                                    &mut self.markdown,
+                                    &mut self.images,
+                                    n,
+                                    reply,
+                                    false,
+                                );
                             }
                             Entry::Note(text) => {
                                 ui.add_space(4.0);
@@ -1422,7 +1433,7 @@ impl ChatPane {
                     if let Some(turn) = &mut self.turn {
                         let (reply, activity, stopping) = turn.view(ui.ctx(), &mut self.fonts);
                         let n = self.entries.len();
-                        show_reply(ui, &mut self.markdown, n, &reply, true);
+                        show_reply(ui, &mut self.markdown, &mut self.images, n, &reply, true);
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spinner();
@@ -2299,7 +2310,7 @@ impl ChatPane {
                 self.entries
                     .push(Entry::Note(format!("Working directory changed to {path}")));
             }
-            crate::answer_images::set_workdir(Some(&path));
+            self.images.set_workdir(Some(&path));
             self.folder = Some(path);
         }
         if let Some(vision) = state.vision {
@@ -2436,7 +2447,7 @@ impl ChatPane {
                         self.entries
                             .push(Entry::Note(format!("Working directory set to {path}")));
                     }
-                    crate::answer_images::set_workdir(Some(&path));
+                    self.images.set_workdir(Some(&path));
                     self.folder = Some(path);
                 }
                 Done::Folder(Err(why), _) => {
@@ -2453,7 +2464,7 @@ impl ChatPane {
                             if outcome.ok && RESETS_TRANSCRIPT.contains(&name.as_str()) {
                                 self.entries.clear();
                                 self.markdown = CommonMarkCache::default();
-                                crate::answer_images::new_conversation();
+                                self.images.new_conversation();
                             }
                             self.apply_state(outcome.state, ctx, false);
                             let mut notes = Vec::new();
@@ -2464,9 +2475,7 @@ impl ChatPane {
                                     // /show <image>: the web app opens it in
                                     // its right-hand panel; here, in the
                                     // Preview stack.
-                                    SideEffect::ShowImage(path) => {
-                                        crate::answer_images::request_open(&path)
-                                    }
+                                    SideEffect::ShowImage(path) => self.images.request_open(&path),
                                     // /show <text file>: the web app opens
                                     // a read-only code view; here, a tab in
                                     // the Preview stack, with the text
@@ -2748,6 +2757,7 @@ fn redact(spec: Option<&ppxai::CommandSpec>, input: &str) -> String {
 pub fn show_reply(
     ui: &mut egui::Ui,
     markdown: &mut CommonMarkCache,
+    images: &mut crate::answer_images::Images,
     n: usize,
     reply: &Reply,
     live: bool,
@@ -2800,7 +2810,7 @@ pub fn show_reply(
         for (b, block) in reply.blocks.iter().enumerate() {
             ui.push_id(b, |ui| {
                 // Images resolved and gated first (answer_images.rs).
-                let text = crate::answer_images::prepare(&block.text);
+                let text = images.prepare(&block.text);
                 let mut show = |ui: &mut egui::Ui| {
                     CommonMarkViewer::new()
                         .explicit_image_uri_scheme(true)
@@ -3167,8 +3177,8 @@ fn source_name(source: &ppxai::Source) -> &str {
 /// names their hosts, and which of them send a query with the request,
 /// since loading an image tells its host the URL, and an answer can put
 /// anything into it.
-fn web_images_bar(ui: &mut egui::Ui) {
-    let hosts = crate::answer_images::pending_hosts();
+fn web_images_bar(ui: &mut egui::Ui, images: &mut crate::answer_images::Images) {
+    let hosts = images.pending_hosts();
     if hosts.is_empty() {
         return;
     }
@@ -3198,14 +3208,14 @@ fn web_images_bar(ui: &mut egui::Ui) {
                 .on_hover_text("For this conversation; /clear asks again")
                 .clicked()
             {
-                crate::answer_images::set_web(ui.ctx(), crate::answer_images::Web::Allowed);
+                images.set_web(ui.ctx(), crate::answer_images::Web::Allowed);
             }
             if ui
                 .button("Keep them as links")
                 .on_hover_text("For this conversation; /clear asks again")
                 .clicked()
             {
-                crate::answer_images::set_web(ui.ctx(), crate::answer_images::Web::Denied);
+                images.set_web(ui.ctx(), crate::answer_images::Web::Denied);
             }
         });
     });

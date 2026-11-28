@@ -157,7 +157,9 @@ impl RunsPane {
         self.collect(ctx);
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
+    /// `images` is the workspace chat's: a run's answer follows its web
+    /// image consent and folder.
+    pub fn ui(&mut self, ui: &mut egui::Ui, images: &mut crate::answer_images::Images) {
         if self.views.is_empty() {
             ui.weak("No runs yet. /run <prompt> or /task <prompt> --tools <a,b> in chat starts one and shows it here.");
             return;
@@ -298,7 +300,7 @@ impl RunsPane {
                         view.shown = Some((run.status.clone(), reply));
                     }
                     if let Some((_, reply)) = &view.shown {
-                        show_reply(ui, markdown, 0, reply, false);
+                        show_reply(ui, markdown, images, 0, reply, false);
                     }
                 } else if run.ended() {
                     let why = run

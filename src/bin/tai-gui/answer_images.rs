@@ -1,6 +1,12 @@
 //! Images in answers: local files, and web images once the user allows
 //! them for the conversation.
 //!
+//! Each conversation, each workspace's chat, has an `Images` of its own:
+//! whether its web images load, the hosts waiting for its consent bar, and
+//! its working folder (ADR 0016: a workspace owns its conversation). The
+//! loaders are the window's, so a web image loads only once a conversation
+//! that allowed web images has shown it.
+//!
 //! - Before an answer is drawn, `prepare` rewrites its images. A local
 //!   path is resolved against the conversation's working folder and gets
 //!   an "open in Preview" link after it. On Windows, a path on a network
@@ -52,80 +58,100 @@ const MAX_ALLOC: u64 = 256 << 20;
 pub const OPEN_SCHEME: &str = "tai-image:";
 
 /// Whether web images load in this conversation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Web {
     /// Not asked yet.
+    #[default]
     Ask,
     Allowed,
     Denied,
 }
 
-struct State {
+/// One conversation's images: see the module docs.
+#[derive(Default)]
+pub struct Images {
     web: Web,
     /// The web images seen while `web` is `Ask`: host → whether any of its
     /// URLs carries a query.
     hosts: BTreeMap<String, bool>,
     /// The conversation's working folder, for relative paths.
     workdir: Option<PathBuf>,
-    /// Images to open in the Preview stack.
-    open: Vec<PathBuf>,
 }
 
-fn state() -> &'static Mutex<State> {
-    static STATE: OnceLock<Mutex<State>> = OnceLock::new();
-    STATE.get_or_init(|| {
-        Mutex::new(State {
-            web: Web::Ask,
-            hosts: BTreeMap::new(),
-            workdir: None,
-            open: Vec::new(),
-        })
-    })
-}
-
-fn lock() -> std::sync::MutexGuard<'static, State> {
-    state().lock().unwrap_or_else(|e| e.into_inner())
-}
-
-pub fn web() -> Web {
-    lock().web
-}
-
-/// The user answered the consent bar.
-pub fn set_web(ctx: &Context, web: Web) {
-    let mut s = lock();
-    s.web = web;
-    s.hosts.clear();
-    drop(s);
-    ctx.request_repaint();
-}
-
-/// A new conversation asks again.
-pub fn new_conversation() {
-    let mut s = lock();
-    s.web = Web::Ask;
-    s.hosts.clear();
-}
-
-/// The hosts waiting for the consent bar, and whether each one's URLs
-/// carry a query.
-pub fn pending_hosts() -> Vec<(String, bool)> {
-    let s = lock();
-    if s.web != Web::Ask {
-        return Vec::new();
+impl Images {
+    /// The user answered the consent bar.
+    pub fn set_web(&mut self, ctx: &Context, web: Web) {
+        self.web = web;
+        self.hosts.clear();
+        ctx.request_repaint();
     }
-    s.hosts.iter().map(|(h, q)| (h.clone(), *q)).collect()
+
+    /// A new conversation asks again.
+    pub fn new_conversation(&mut self) {
+        self.web = Web::Ask;
+        self.hosts.clear();
+    }
+
+    /// The hosts waiting for the consent bar, and whether each one's URLs
+    /// carry a query.
+    pub fn pending_hosts(&self) -> Vec<(String, bool)> {
+        if self.web != Web::Ask {
+            return Vec::new();
+        }
+        self.hosts.iter().map(|(h, q)| (h.clone(), *q)).collect()
+    }
+
+    pub fn set_workdir(&mut self, dir: Option<&str>) {
+        self.workdir = dir.map(PathBuf::from);
+    }
+
+    /// Open `path` in the Preview stack, resolved as an answer's path is.
+    pub fn request_open(&self, path: &str) {
+        let resolved = resolve(path, self.workdir.as_deref());
+        lock().open.push(resolved);
+    }
+
+    /// `text` with its images made ready to draw (see the module docs).
+    /// Answers without images come back as they are.
+    pub fn prepare<'a>(&mut self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        if !text.contains("![") {
+            return text.into();
+        }
+        let mut hosts = Vec::new();
+        let mut allowed = Vec::new();
+        let out = rewrite(
+            text,
+            self.web,
+            self.workdir.as_deref(),
+            &mut hosts,
+            &mut allowed,
+        );
+        if self.web == Web::Ask {
+            for (host, query) in hosts {
+                *self.hosts.entry(host).or_default() |= query;
+            }
+        }
+        if !allowed.is_empty() {
+            lock().allowed.extend(allowed);
+        }
+        out.into()
+    }
 }
 
-pub fn set_workdir(dir: Option<&str>) {
-    lock().workdir = dir.map(PathBuf::from);
+/// What the window's loaders share: images to open in the Preview stack,
+/// and the web images a conversation that allowed them has shown.
+#[derive(Default)]
+struct Shared {
+    open: Vec<PathBuf>,
+    allowed: std::collections::HashSet<String>,
 }
 
-/// Open `path` in the Preview stack, resolved as an answer's path is.
-pub fn request_open(path: &str) {
-    let mut s = lock();
-    let resolved = resolve(path, s.workdir.as_deref());
-    s.open.push(resolved);
+fn lock() -> std::sync::MutexGuard<'static, Shared> {
+    static SHARED: OnceLock<Mutex<Shared>> = OnceLock::new();
+    SHARED
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 pub fn take_open() -> Vec<PathBuf> {
@@ -140,32 +166,12 @@ pub fn install(ctx: &Context) {
 
 // --- rewriting answers ------------------------------------------------------
 
-/// `text` with its images made ready to draw (see the module docs).
-/// Answers without images come back as they are.
-pub fn prepare(text: &str) -> std::borrow::Cow<'_, str> {
-    if !text.contains("![") {
-        return text.into();
-    }
-    let (web, workdir) = {
-        let s = lock();
-        (s.web, s.workdir.clone())
-    };
-    let mut hosts = Vec::new();
-    let out = rewrite(text, web, workdir.as_deref(), &mut hosts);
-    if web == Web::Ask && !hosts.is_empty() {
-        let mut s = lock();
-        for (host, query) in hosts {
-            *s.hosts.entry(host).or_default() |= query;
-        }
-    }
-    out.into()
-}
-
 fn rewrite(
     text: &str,
     web: Web,
     workdir: Option<&Path>,
     hosts: &mut Vec<(String, bool)>,
+    allowed: &mut Vec<String>,
 ) -> String {
     use pulldown_cmark::{Event, Parser, Tag, TagEnd};
     let mut out = String::with_capacity(text.len() + 64);
@@ -193,7 +199,15 @@ fn rewrite(
                     continue;
                 }
                 out.push_str(&text[copied..range.start]);
-                out.push_str(&replacement(&dest, &alt, links > 0, web, workdir, hosts));
+                out.push_str(&replacement(
+                    &dest,
+                    &alt,
+                    links > 0,
+                    web,
+                    workdir,
+                    hosts,
+                    allowed,
+                ));
                 copied = range.end;
             }
             _ => {}
@@ -211,6 +225,7 @@ fn replacement(
     web: Web,
     workdir: Option<&Path>,
     hosts: &mut Vec<(String, bool)>,
+    allowed: &mut Vec<String>,
 ) -> String {
     let label = if alt.trim().is_empty() {
         "image".to_string()
@@ -224,6 +239,7 @@ fn replacement(
         // network) isn't offered on the consent bar either.
         if let Some(url) = parsed.as_ref().filter(|u| web_url_allowed(u).is_ok()) {
             if web == Web::Allowed {
+                allowed.push(source_uri(dest).to_string());
                 return format!("![{}](<{dest}>)", escape(alt));
             }
             if web == Web::Ask
@@ -583,7 +599,7 @@ impl EguiBytesLoader for BytesLoader {
             Some(Slot::Failed(why)) => return Err(LoadError::Loading(why)),
             None => {}
         }
-        if web && self::web() != Web::Allowed {
+        if web && !lock().allowed.contains(uri) {
             return Err(LoadError::Loading(
                 "web images aren't allowed in this conversation".into(),
             ));
@@ -765,7 +781,13 @@ mod tests {
 
     fn run(text: &str, web: Web) -> (String, Vec<(String, bool)>) {
         let mut hosts = Vec::new();
-        let out = rewrite(text, web, Some(Path::new("/work")), &mut hosts);
+        let out = rewrite(
+            text,
+            web,
+            Some(Path::new("/work")),
+            &mut hosts,
+            &mut Vec::new(),
+        );
         (out, hosts)
     }
 
@@ -862,6 +884,7 @@ mod tests {
             Web::Allowed,
             Some(Path::new(r"\\attacker.example\share")),
             &mut hosts,
+            &mut Vec::new(),
         );
         assert_eq!(under_share, "*image: x*");
         // Drive paths still are, and so is one rooted on the current drive.
@@ -871,10 +894,29 @@ mod tests {
         assert!(on_this_machine(Path::new(r"\\?\C:\work\a.png")));
     }
 
+    /// Two workspaces' conversations: allowing web images in one neither
+    /// shows them nor lets them load in the other (ADR 0016).
+    #[test]
+    fn each_conversation_has_its_own_consent() {
+        let text = "![cat](https://img.example/only-a.png)";
+        let (mut a, mut b) = (Images::default(), Images::default());
+        let ctx = Context::default();
+        a.set_web(&ctx, Web::Allowed);
+        assert!(a.prepare(text).starts_with("![cat]"));
+        assert!(lock().allowed.contains("https://img.example/only-a.png"));
+        assert!(b.prepare(text).starts_with("[image: cat]"));
+        assert_eq!(b.pending_hosts(), vec![("img.example".to_string(), false)]);
+        assert!(a.pending_hosts().is_empty());
+        a.set_workdir(Some("/a"));
+        b.set_workdir(Some("/b"));
+        assert!(a.prepare("![x](p.png)").contains("/a/p.png"));
+        assert!(b.prepare("![x](p.png)").contains("/b/p.png"));
+    }
+
     #[test]
     fn text_without_images_is_untouched() {
         let text = "Use `![x](y)` in code, or [a link](https://e.example).";
-        assert_eq!(prepare(text), text);
+        assert_eq!(Images::default().prepare(text), text);
         let (out, _) = run("```\n![x](https://e.example/a.png)\n```", Web::Ask);
         assert_eq!(out, "```\n![x](https://e.example/a.png)\n```");
     }
