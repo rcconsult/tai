@@ -204,6 +204,43 @@ impl Client {
         }
     }
 
+    /// Read ppxai's config file again, `POST /config/reload`, as the web
+    /// app's menu does (`/reload` reloads custom commands instead): its
+    /// message.
+    pub fn reload_config(&self) -> Result<String, String> {
+        let body = serde_json::json!({});
+        match self.link.post_json("/config/reload", &body, CALL_TIMEOUT)? {
+            (200, text) => Ok(json(&text)?["message"]
+                .as_str()
+                .unwrap_or("Configuration reloaded")
+                .to_string()),
+            (status, text) => Err(format!("/config/reload: {status}: {}", detail(&text))),
+        }
+    }
+
+    /// Whether `/undo` has a checkpoint to go back to, `GET
+    /// /checkpoint/status`, and if not, ppxai's reason.
+    pub fn checkpoint(&self) -> Result<Result<(), String>, String> {
+        match self.link.get("/checkpoint/status")? {
+            (200, text) => {
+                let v = json(&text)?;
+                let ready = v["enabled"] == true
+                    && v["is_valid"] == true
+                    && v["last_checkpoint"].as_str().is_some_and(|c| !c.is_empty());
+                Ok(if ready {
+                    Ok(())
+                } else {
+                    Err(v["validity_reason"]
+                        .as_str()
+                        .filter(|r| !r.is_empty())
+                        .unwrap_or("No checkpoint yet")
+                        .to_string())
+                })
+            }
+            (status, text) => Err(format!("/checkpoint/status: {status}: {}", detail(&text))),
+        }
+    }
+
     /// The context files ppxai loaded for the conversation (`AGENTS.md`,
     /// `CLAUDE.md`, by scope), `GET /context/bootstrap`, and how many of
     /// their hints apply to the provider and model, `GET /context/hints`:
