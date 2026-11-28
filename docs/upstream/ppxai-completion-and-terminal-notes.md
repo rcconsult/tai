@@ -72,3 +72,19 @@ and macOS).
 `For {target}: {command}` or `Typing into {target}`. The client reports
 what happened. The web app's xterm.js pane always types, so its users
 lose nothing.
+
+## 4. A route that returns the conversation's messages
+
+Added 2026-11-28 at the owner's request. `POST /sessions/restore` and
+`POST /sessions/load/{name}` (`server/routes/sessions.py`) give the slot
+its history back, but no route returns the messages, so a client can only
+say "Session restored: name (N messages)". The web app does that; tai-gui
+wants to show the old turns, as a conversation does after a restart.
+
+**Asked for:** `GET /sessions/current/messages` for the caller's slot
+(`X-Session-Id`), returning the user and assistant turns as the chat shows
+them: `[{role, text, attachments?: [{name, kind}], model?, created_at?}]`,
+with tool and system messages left out or flagged, and `text` from
+`Message.text_content()`, so multimodal parts aren't sent back. tai-gui
+would call it after a restore or a load and render the turns above the
+"restored" line; until then it shows only that line.
