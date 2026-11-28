@@ -288,6 +288,10 @@ impl TextFile {
                         Some((c, false)) if c == column => Some((c, true)),
                         _ => Some((column, false)),
                     };
+                    // The re-sized columns are laid out on the next frame;
+                    // without one, the table stayed drawn half-sized until
+                    // the mouse moved (found on macOS).
+                    ui.ctx().request_repaint();
                 }
             }
         }
