@@ -537,6 +537,10 @@ struct Picker {
     error: Option<String>,
     /// Lines for the transcript, such as "Switched to model: …".
     notes: Vec<String>,
+    /// ppxai's model may have changed: a model switch finished, or a
+    /// provider's models loaded, which follows a provider switch (`models`
+    /// posts `/providers` first). The chat reads the vision flag again.
+    switched: bool,
 }
 
 /// Where a thread's result lands; the UI takes it from there.
@@ -667,10 +671,16 @@ impl Picker {
             .or_else(|| self.current().and_then(|p| p.default_model.clone()))
             .unwrap_or_default();
         match done {
-            Ok(Some(cleared)) => self.notes.push(format!(
-                "Switched to model: {name} ({cleared} messages cleared from context)"
-            )),
-            Ok(None) => self.notes.push(format!("Switched to model: {name}")),
+            Ok(Some(cleared)) => {
+                self.switched = true;
+                self.notes.push(format!(
+                    "Switched to model: {name} ({cleared} messages cleared from context)"
+                ));
+            }
+            Ok(None) => {
+                self.switched = true;
+                self.notes.push(format!("Switched to model: {name}"));
+            }
             Err(why) => {
                 tracing::warn!("chat picker: {why}");
                 self.error = Some(why);
@@ -733,7 +743,10 @@ impl Picker {
                     self.load_models(client, ctx, id);
                 }
             }
-            Loaded::Models(Ok(models)) => self.models = models,
+            Loaded::Models(Ok(models)) => {
+                self.models = models;
+                self.switched = true;
+            }
             Loaded::Providers(Err(why)) | Loaded::Models(Err(why)) => {
                 tracing::warn!("chat picker: {why}");
                 self.error = Some(why);
@@ -1002,13 +1015,15 @@ impl ChatPane {
                 ui.add_space(4.0);
                 self.status_line(ui, engine);
                 self.picker.ui(ui, client.as_ref(), busy);
-                let switched = !self.picker.notes.is_empty();
+                let switched = std::mem::take(&mut self.picker.switched);
                 for note in self.picker.notes.drain(..) {
                     self.entries.push(Entry::Note(note));
                 }
                 // A switch's state_sync waits for the next message, so the
-                // vision flag is read again now, as the web app does
-                // (`app.js`, `handleModelChange`, `_reanchorFromServer`).
+                // vision flag is read again now, after a model or a
+                // provider switch, as the web app does (`app.js`,
+                // `handleModelChange`, `handleProviderChange`,
+                // `_reanchorFromServer`).
                 if switched && let Some(client) = &client {
                     let asked = client.clone();
                     self.job(ui.ctx(), "chat-state", move || Done::State(asked.state()));
