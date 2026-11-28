@@ -67,6 +67,7 @@ mod editor;
 mod engine;
 mod gpu;
 mod grammar;
+mod history;
 #[cfg(target_os = "macos")]
 mod macos_quit;
 mod ppxai;
@@ -144,6 +145,7 @@ struct Panes<'a> {
     chat: &'a mut chat::ChatPane,
     runs: &'a mut runs::RunsPane,
     engine: &'a engine::Engine,
+    history: &'a mut history::History,
     images: &'a [std::path::PathBuf],
     texts: &'a [textview::TextFile],
     /// Tabs closed this frame; the app keeps them to show again.
@@ -189,7 +191,7 @@ impl TabViewer for Panes<'_> {
                     ui.label("The terminal didn't start; see the log.");
                 }
             },
-            Tab::Chat => self.chat.ui(ui, self.engine),
+            Tab::Chat => self.chat.ui(ui, self.engine, self.history),
             Tab::Preview => self.runs.ui(ui),
             Tab::Image(i) => match self.images.get(*i) {
                 Some(path) => answer_images::show_file(ui, path),
@@ -450,6 +452,8 @@ struct App {
     active: usize,
     /// A workspace being renamed in the strip.
     ws_rename: Option<WsRename>,
+    /// The chat box's prompt history, one for the window.
+    history: history::History,
     /// A workspace with busy terminals whose close waits for the user's yes.
     confirm_close_ws: Option<usize>,
     stats: Option<FrameStats>,
@@ -1154,6 +1158,7 @@ impl eframe::App for App {
             chat: &mut ws.chat,
             runs: &mut ws.runs,
             engine: &self.engine,
+            history: &mut self.history,
             images: &ws.images,
             texts: &ws.texts,
             closed: Vec::new(),
@@ -1370,6 +1375,7 @@ fn main() -> eframe::Result {
                 workspaces: vec![workspace::Workspace::new(first, "Workspace 1".into())],
                 active: 0,
                 ws_rename: None,
+                history: history::History::load(),
                 confirm_close_ws: None,
                 terminals,
                 confirm_close: None,

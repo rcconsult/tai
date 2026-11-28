@@ -55,6 +55,7 @@ use crate::{
     engine::{Engine, State},
     fonts,
     grammar::{self, Dispatch, TaskArgs},
+    history::History,
     ppxai::{self, ChatEvent, Client, Consent, SideEffect, ToolKind, ToolStep},
 };
 
@@ -962,7 +963,7 @@ impl ChatPane {
         ctx.request_repaint_after(KEEP_ALIVE);
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, engine: &Engine) {
+    pub fn ui(&mut self, ui: &mut egui::Ui, engine: &Engine, history: &mut History) {
         let client = self.client.clone();
         let busy = self.turn.is_some() || self.running;
         let ready = client.is_some() && !busy;
@@ -1016,6 +1017,12 @@ impl ChatPane {
                     self.stop(ui.ctx());
                     ui.memory_mut(|m| m.request_focus(input_id));
                 }
+                // Up on the box's first line recalls the prompt before,
+                // Down on its last line the one after, as in Claude Code.
+                if focused && let Some(recalled) = self.recall(ui, input_id, history) {
+                    self.input = recalled;
+                    cursor_to_end(ui.ctx(), input_id, &self.input);
+                }
                 let slash = self.input.starts_with('/');
                 let typed = ui.add(
                     egui::TextEdit::multiline(&mut self.input)
@@ -1036,6 +1043,7 @@ impl ChatPane {
                 self.input_focused = typed.has_focus();
                 if typed.changed() {
                     self.fonts.cover(ui.ctx(), &self.input);
+                    history.edited();
                 }
                 self.suggestions(ui, input_id);
                 if send
@@ -1044,6 +1052,11 @@ impl ChatPane {
                     && let Some(client) = client.clone()
                 {
                     let prompt = std::mem::take(&mut self.input).trim().to_string();
+                    if self.recallable(&prompt) {
+                        history.add(&prompt);
+                    } else {
+                        history.edited();
+                    }
                     self.submit(prompt, client, ui.ctx());
                 }
                 ui.add_space(4.0);
@@ -1312,6 +1325,46 @@ impl ChatPane {
 
     /// Send the input where it goes: a message to the conversation, or a
     /// slash command where ppxai's roster routes it.
+    /// Up with the caret on the box's first line, or Down on its last,
+    /// without modifiers: the prompt the history gives, if any. The key is
+    /// taken then, so the caret doesn't move too.
+    fn recall(
+        &self,
+        ui: &mut egui::Ui,
+        input_id: egui::Id,
+        history: &mut History,
+    ) -> Option<String> {
+        let caret = egui::TextEdit::load_state(ui.ctx(), input_id)
+            .and_then(|s| s.cursor.char_range())
+            .filter(|r| r.primary == r.secondary)
+            .map_or(self.input.chars().count(), |r| r.primary.index.into());
+        let split = self
+            .input
+            .char_indices()
+            .nth(caret)
+            .map_or(self.input.len(), |(i, _)| i);
+        let (before, after) = self.input.split_at(split);
+        let key = |i: &mut egui::InputState, key| {
+            i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, key)
+        };
+        if !before.contains('\n') && ui.input_mut(|i| key(i, egui::Key::ArrowUp)) {
+            return history.older(&self.input);
+        }
+        if !after.contains('\n') && ui.input_mut(|i| key(i, egui::Key::ArrowDown)) {
+            return history.newer();
+        }
+        None
+    }
+
+    /// Whether `input` may be kept in the history: not when it carries a
+    /// value the roster marks sensitive, and, with no roster, not when it's
+    /// a command with arguments (fail closed, as the web app does).
+    fn recallable(&self, input: &str) -> bool {
+        let spec =
+            command(input).and_then(|(name, _)| self.roster.as_ref()?.resolve(name).cloned());
+        redact(spec.as_ref(), input) == input
+    }
+
     fn submit(&mut self, input: String, client: Client, ctx: &egui::Context) {
         self.prompt_depth = 0;
         let Some((name, args)) = command(&input) else {
