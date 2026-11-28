@@ -492,7 +492,7 @@ enum Done {
     Roster(Result<ppxai::Roster, String>),
     Context(Result<ppxai::ContextInfo, String>),
     /// A slash command, by its roster name.
-    Command(String, Result<ppxai::CommandOutcome, String>),
+    Command(String, Result<Box<ppxai::CommandOutcome>, String>),
     /// A consent answer, an interrupt: shown only when it fails.
     Sent(Result<(), String>),
     /// The slot kept alive (ADR 0016): shown only in the log when it fails.
@@ -1848,7 +1848,7 @@ impl ChatPane {
                 let args = args.to_string();
                 self.running = true;
                 self.job(ctx, "chat-command", move || {
-                    let outcome = client.command(&name, &args);
+                    let outcome = client.command(&name, &args).map(Box::new);
                     Done::Command(name, outcome)
                 });
             }
@@ -2459,6 +2459,14 @@ impl ChatPane {
                             let mut notes = Vec::new();
                             let mut questions = Vec::new();
                             let file = outcome.file;
+                            // /show of Markdown, data or a table: a viewer
+                            // tab, and a line here (the owner's choice).
+                            let viewed = outcome.view.map(|view| {
+                                let path = view.path().to_string();
+                                self.viewers
+                                    .push(crate::textview::TextFile::from_view(view));
+                                path
+                            });
                             for effect in outcome.effects {
                                 match effect {
                                     // /show <image>: the web app opens it in
@@ -2513,6 +2521,12 @@ impl ChatPane {
                                             new: true,
                                         })
                                     }
+                                    // /show of a PDF: its pages in a tab
+                                    // (pdfview.rs).
+                                    SideEffect::ShowPdf(path) => {
+                                        self.viewers
+                                            .push(crate::textview::TextFile::pdf(&path, ctx));
+                                    }
                                     SideEffect::RefreshRoster => {
                                         if let Some(asked) = self.client.clone() {
                                             self.job(ctx, "chat-commands", move || {
@@ -2559,6 +2573,8 @@ impl ChatPane {
                             }
                             if outcome.error {
                                 self.entries.push(Entry::Failed(outcome.markdown));
+                            } else if let Some(path) = viewed {
+                                self.entries.push(Entry::Note(format!("Showing {path}")));
                             } else if !outcome.markdown.is_empty() {
                                 self.entries.push(Entry::Answer(Reply {
                                     blocks: blocks(&outcome.markdown),

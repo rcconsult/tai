@@ -72,6 +72,8 @@ mod grammar;
 mod history;
 #[cfg(target_os = "macos")]
 mod macos_quit;
+mod opener;
+mod pdfview;
 mod ppxai;
 mod runs;
 mod sessions;
@@ -157,7 +159,7 @@ struct Panes<'a> {
     engine: &'a engine::Engine,
     history: &'a mut history::History,
     images: &'a [std::path::PathBuf],
-    texts: &'a [textview::TextFile],
+    texts: &'a mut [textview::TextFile],
     /// Tabs closed this frame; the app keeps them to show again.
     closed: Vec<Tab>,
     /// Terminals closed this frame, whose shells end.
@@ -210,7 +212,7 @@ impl TabViewer for Panes<'_> {
                     ui.label("No image.");
                 }
             },
-            Tab::Text(i) => match self.texts.get(*i) {
+            Tab::Text(i) => match self.texts.get_mut(*i) {
                 Some(file) => file.ui(ui),
                 None => {
                     ui.label("No file.");
@@ -572,6 +574,12 @@ impl App {
         let ws = &mut self.workspaces[w];
         match action {
             A::Show(path) => ws.chat.run_command(format!("/show {path}"), ctx),
+            A::OpenDocument(path) => match opener::open(&path) {
+                Ok(()) => ws
+                    .chat
+                    .note(format!("Opened {} in the system's app", path.display())),
+                Err(why) => ws.chat.note(why),
+            },
             A::Edit(path) => ws.chat.run_command(format!("/edit {path}"), ctx),
             A::Cd(path) => ws.chat.run_command(format!("/cd {path}"), ctx),
             A::Reference(reference) => {
@@ -1247,7 +1255,7 @@ impl eframe::App for App {
             engine: &self.engine,
             history: &mut self.history,
             images: &ws.images,
-            texts: &ws.texts,
+            texts: &mut ws.texts,
             closed: Vec::new(),
             ended: Vec::new(),
             confirm: None,
