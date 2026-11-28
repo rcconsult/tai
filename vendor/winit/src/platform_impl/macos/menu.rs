@@ -82,6 +82,14 @@ pub fn initialize(app: &NSApplication) {
     app_menu.addItem(&quit_item);
     app_menu_item.setSubmenu(Some(&app_menu));
 
+    // tai patch 3: an Edit menu, where AppKit adds "Emoji & Symbols"
+    // (Ctrl+Cmd+Space) and dictation, as in any Mac app. It has no items
+    // of its own, so no key equivalent takes a key from the app.
+    let edit_menu_item = NSMenuItem::new(mtm);
+    let edit_menu = unsafe { NSMenu::initWithTitle(mtm.alloc(), ns_string!("Edit")) };
+    edit_menu_item.setSubmenu(Some(&edit_menu));
+    menubar.addItem(&edit_menu_item);
+
     unsafe { app.setServicesMenu(Some(&services_menu)) };
     app.setMainMenu(Some(&menubar));
 }
