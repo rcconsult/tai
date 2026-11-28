@@ -170,9 +170,11 @@ impl FilesPane {
                     } else {
                         self.open.insert(full.clone());
                     }
-                } else if crate::opener::is_document(Path::new(&full)) {
-                    // ppxai's /show can't read Office files, and a PDF goes
-                    // to the system's viewer anyway.
+                } else if crate::opener::is_document(Path::new(&full))
+                    && !full.to_lowercase().ends_with(".pdf")
+                {
+                    // ppxai's /show can't read Office files; a PDF goes
+                    // through /show to a tab of its own.
                     self.actions
                         .push(FileAction::OpenDocument(PathBuf::from(&full)));
                 } else {

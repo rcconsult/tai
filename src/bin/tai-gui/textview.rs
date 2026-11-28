@@ -8,7 +8,9 @@
 //! - JSON, YAML, TOML, HCL (`TreeResult`): a tree that opens in place, with
 //!   expand all, collapse all, a search and the Source toggle;
 //! - CSV, TSV (`TableResult`): a table sorted by a click on a header, with
-//!   a filter and the Source toggle.
+//!   a filter and the Source toggle;
+//! - PDF (a `show_pdf` side effect): its pages, drawn by hayro (pdfview.rs),
+//!   with a button for the system's viewer.
 //!
 //! The owner chose tabs over the chat for these (2026-11-28); the chat
 //! keeps a line saying what's shown.
@@ -37,6 +39,7 @@ enum Body {
         rows: Vec<Vec<String>>,
         source: Option<Code>,
     },
+    Pdf(crate::pdfview::PdfView),
 }
 
 /// Text shown as code.
@@ -169,6 +172,13 @@ impl TextFile {
         Self::with(path, body)
     }
 
+    /// A PDF, its pages drawn as they come into view.
+    pub fn pdf(path: &str, ctx: &egui::Context) -> Self {
+        let path = PathBuf::from(path);
+        let view = crate::pdfview::PdfView::open(&path, ctx);
+        Self::with(path, Body::Pdf(view))
+    }
+
     fn with(path: PathBuf, body: Body) -> Self {
         Self {
             path,
@@ -189,8 +199,18 @@ impl TextFile {
 
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         ui.weak(self.path.display().to_string());
+        if let Body::Pdf(view) = &mut self.body {
+            if ui.button("Open in the system's viewer").clicked()
+                && let Err(why) = crate::opener::open(&self.path)
+            {
+                tracing::warn!("{why}");
+            }
+            ui.separator();
+            view.ui(ui, &self.path);
+            return;
+        }
         let has_source = match &self.body {
-            Body::Code(_) => false,
+            Body::Code(_) | Body::Pdf(_) => false,
             Body::Markdown(_) => true,
             Body::Tree { source, .. } | Body::Table { source, .. } => source.is_some(),
         };
@@ -230,6 +250,7 @@ impl TextFile {
         }
         ui.separator();
         match &self.body {
+            Body::Pdf(_) => {}
             Body::Code(code) => code.ui(ui),
             Body::Markdown(text) if self.source => {
                 Code::new(&self.path, text, Some("md")).ui(ui);

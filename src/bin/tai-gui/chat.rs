@@ -2521,15 +2521,11 @@ impl ChatPane {
                                             new: true,
                                         })
                                     }
-                                    // /show of a PDF: the system's viewer
-                                    // (opener.rs).
+                                    // /show of a PDF: its pages in a tab
+                                    // (pdfview.rs).
                                     SideEffect::ShowPdf(path) => {
-                                        notes.push(match crate::opener::open(Path::new(&path)) {
-                                            Ok(()) => Entry::Note(format!(
-                                                "Opened {path} in the system's viewer"
-                                            )),
-                                            Err(why) => Entry::Error(why),
-                                        })
+                                        self.viewers
+                                            .push(crate::textview::TextFile::pdf(&path, ctx));
                                     }
                                     SideEffect::RefreshRoster => {
                                         if let Some(asked) = self.client.clone() {

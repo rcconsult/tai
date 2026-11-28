@@ -73,6 +73,7 @@ mod history;
 #[cfg(target_os = "macos")]
 mod macos_quit;
 mod opener;
+mod pdfview;
 mod ppxai;
 mod runs;
 mod sessions;
