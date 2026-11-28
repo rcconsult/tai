@@ -279,6 +279,8 @@ enum MiniquadInputEvent {
     // tai patch 5).
     ImePreedit(String),
     ImeCommit(String),
+    // tai patch 7: the window's keyboard focus (miniquad's tai patch 9).
+    WindowFocus(bool),
 }
 
 impl MiniquadInputEvent {
@@ -305,6 +307,7 @@ impl MiniquadInputEvent {
             WindowRestored => t.window_restored_event(),
             ImePreedit(text) => t.ime_preedit_event(text),
             ImeCommit(text) => t.ime_commit_event(text),
+            WindowFocus(focused) => t.window_focus_event(*focused),
         }
     }
 }
@@ -711,6 +714,14 @@ impl EventHandler for Stage {
         let context = get_context();
         context.input_events.iter_mut().for_each(|arr| {
             arr.push(MiniquadInputEvent::ImeCommit(text.to_owned()));
+        });
+    }
+
+    // tai patch 7.
+    fn window_focus_event(&mut self, focused: bool) {
+        let context = get_context();
+        context.input_events.iter_mut().for_each(|arr| {
+            arr.push(MiniquadInputEvent::WindowFocus(focused));
         });
     }
 

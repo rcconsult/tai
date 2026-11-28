@@ -831,10 +831,14 @@ unsafe extern "system" fn win32_wndproc(
                     ImmReleaseContext(hwnd, himc);
                 }
             }
-            
+
+            // tai patch 9.
+            event_handler.window_focus_event(true);
             return DefWindowProcW(hwnd, umsg, wparam, lparam);
         }
         WM_KILLFOCUS => {
+            // tai patch 9.
+            event_handler.window_focus_event(false);
             return DefWindowProcW(hwnd, umsg, wparam, lparam);
         }
         _ => {}

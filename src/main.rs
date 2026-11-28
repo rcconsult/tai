@@ -1145,6 +1145,8 @@ enum KeyInput {
     Preedit(String),
     /// Text an input method committed, or text with no key.
     Commit(String),
+    /// The window lost the keyboard focus (vendored miniquad's patch 9).
+    FocusLost,
 }
 
 /// The keypad as tai-gui gets it: egui has no keypad keys, so its digits,
@@ -1210,6 +1212,11 @@ impl EventHandler for KeyEvents {
     }
     fn ime_commit_event(&mut self, text: &str) {
         self.keys.push(KeyInput::Commit(text.to_owned()));
+    }
+    fn window_focus_event(&mut self, focused: bool) {
+        if !focused {
+            self.keys.push(KeyInput::FocusLost);
+        }
     }
     fn mouse_wheel_event(&mut self, _x: f32, y: f32) {
         self.wheel += wheel_notches(y);
@@ -1460,6 +1467,14 @@ impl Input {
                 // Its result: typed input, through the encoder as Ghostty
                 // sends it (src/term/keys.rs). The key that ended the
                 // composition sent nothing of its own.
+                // Without the keyboard a composition can't go on, and keys
+                // held now are released where tai doesn't see it, as in
+                // tai-gui (src/term/keys.rs, Keys::focus_lost).
+                KeyInput::FocusLost => {
+                    self.flush_pending_key(terminal)?;
+                    self.flush_lead_text();
+                    self.keys.focus_lost();
+                }
                 KeyInput::Commit(text) => {
                     self.flush_pending_key(terminal)?;
                     self.flush_lead_text();

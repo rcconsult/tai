@@ -61,3 +61,10 @@ need changes miniquad doesn't have.
    and ends the preedit; the composition and candidate windows go to the
    `set_ime_area` cell (candidates beside it, `CFS_EXCLUDE`) instead of
    the caret tai never sets.
+9. `src/event.rs`, `window_focus_event(bool)`, sent on Windows
+   (`WM_SETFOCUS`, `WM_KILLFOCUS`), macOS (`windowDidBecomeKey`,
+   `windowDidResignKey`) and X11 (`FocusIn`, `FocusOut`). Upstream has no
+   focus event: `window_minimized_event` and `window_restored_event`
+   stand in for it on X11 and macOS only (and for a window move on
+   macOS), and Windows reports nothing. tai ends a composition and
+   forgets held keys on focus loss (ADR 0015), as tai-gui does.
