@@ -74,6 +74,7 @@ mod history;
 mod macos_quit;
 mod ppxai;
 mod runs;
+mod sessions;
 mod terminal;
 mod textview;
 mod workspace;
@@ -464,6 +465,8 @@ struct App {
     ws_rename: Option<WsRename>,
     /// The chat box's prompt history, one for the window.
     history: history::History,
+    /// View > Sessions…, while open.
+    sessions: Option<sessions::SessionsWindow>,
     /// A workspace with busy terminals whose close waits for the user's yes.
     confirm_close_ws: Option<usize>,
     stats: Option<FrameStats>,
@@ -1034,6 +1037,16 @@ impl App {
                         new_workspace = true;
                         ui.close();
                     }
+                    let chat = &self.workspaces[self.active].chat;
+                    if ui
+                        .add_enabled(chat.client().is_some(), egui::Button::new("Sessions…"))
+                        .clicked()
+                    {
+                        if let Some(client) = chat.client() {
+                            self.sessions = Some(sessions::SessionsWindow::open(client, ui.ctx()));
+                        }
+                        ui.close();
+                    }
                     for (i, ws) in self.workspaces.iter().enumerate() {
                         if ui.radio(i == self.active, &ws.name).clicked() {
                             switch = Some(i);
@@ -1268,6 +1281,17 @@ impl eframe::App for App {
             });
         }
         self.dialogs(ui.ctx());
+        if let Some(window) = &mut self.sessions {
+            let ws = &mut self.workspaces[self.active];
+            let (open, load) = window.ui(ui.ctx(), ws.chat.can_load());
+            if let Some(name) = load {
+                ws.chat.load_session(Some(name), ui.ctx());
+                ws.focus_tab(Tab::Chat);
+            }
+            if !open {
+                self.sessions = None;
+            }
+        }
         let focused = self.workspaces[self.active]
             .dock
             .find_active_focused()
@@ -1445,10 +1469,17 @@ fn main() -> eframe::Result {
             let mut terminals = Terminals::default();
             let first = terminals.add(None, None, terminal);
             Ok(Box::new(App {
-                workspaces: vec![workspace::Workspace::new(first, "Workspace 1".into())],
+                workspaces: vec![{
+                    // Only the first workspace offers ppxai's last session;
+                    // a new one starts a conversation of its own.
+                    let mut ws = workspace::Workspace::new(first, "Workspace 1".into());
+                    ws.chat.offer_restore();
+                    ws
+                }],
                 active: 0,
                 ws_rename: None,
                 history: history::History::load(),
+                sessions: None,
                 confirm_close_ws: None,
                 terminals,
                 confirm_close: None,
