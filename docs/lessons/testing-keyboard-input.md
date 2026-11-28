@@ -25,9 +25,10 @@ own text editor (TextEdit, xterm) before calling it a bug in tai.
   (keypad `.`), not the main keys 44 and 47. For a particular physical
   key use `key code N`, never `keystroke "<char>"` with modifiers.
 - **Switching the input source commits the marked text.**
-  `TISSelectInputSource`, the input menu or Ctrl+Space while a preedit
-  is up makes the text input system call `insertText` with the marked
-  string, outside `keyDown`. A test that switches back to U.S. at the end
+  `TISSelectInputSource` (from another process) while a preedit is up
+  makes the text input system call `insertText` with the marked string,
+  outside `keyDown`. The input menu and Ctrl+Space are expected to do
+  the same; not verified. A test that switches back to U.S. at the end
   can "pass" a commit the key under test never made, or leak the text
   into the next command. Read the result before switching the source.
 - **Kotoeri (Japanese) needs two keys in some states**, in TextEdit too:
