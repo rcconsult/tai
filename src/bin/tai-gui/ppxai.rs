@@ -454,6 +454,16 @@ impl Client {
         }
     }
 
+    /// The slot's synced state, `GET /state`: what `state_sync` events
+    /// would report, for a client that hasn't seen one yet (the web app
+    /// reads it when it connects).
+    pub fn state(&self) -> Result<StateSync, String> {
+        match self.link.get("/state")? {
+            (200, text) => Ok(StateSync::from_fields(&json(&text)?)),
+            (status, text) => Err(format!("/state: {status}: {}", detail(&text))),
+        }
+    }
+
     /// Whether the conversation's tools are on, `GET /tools`. ppxai starts
     /// a slot with them off.
     pub fn tools(&self) -> Result<bool, String> {
@@ -684,6 +694,9 @@ pub struct StateSync {
     pub tools_enabled: Option<bool>,
     pub provider: Option<String>,
     pub model: Option<String>,
+    /// `model_supports_vision`: whether the model reads images, as ppxai's
+    /// model facts say (`engine/provider_ops.py`, `set_model`).
+    pub vision: Option<bool>,
 }
 
 impl StateSync {
@@ -703,13 +716,28 @@ impl StateSync {
                 true
             }
             Some("state_sync") => {
-                self.working_dir = string("working_dir").or(self.working_dir.take());
-                self.tools_enabled = data["tools_enabled"].as_bool().or(self.tools_enabled);
-                self.provider = string("provider").or(self.provider.take());
-                self.model = string("model").or(self.model.take());
+                self.merge(Self::from_fields(data));
                 true
             }
             _ => false,
+        }
+    }
+
+    /// The fields as a `state_sync` event's data or `GET /state` give
+    /// them.
+    fn from_fields(data: &Value) -> Self {
+        let string = |key: &str| {
+            data[key]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        };
+        Self {
+            working_dir: string("working_dir"),
+            tools_enabled: data["tools_enabled"].as_bool(),
+            provider: string("provider"),
+            model: string("model"),
+            vision: data["model_supports_vision"].as_bool(),
         }
     }
 
@@ -719,6 +747,7 @@ impl StateSync {
         self.tools_enabled = later.tools_enabled.or(self.tools_enabled);
         self.provider = later.provider.or(self.provider.take());
         self.model = later.model.or(self.model.take());
+        self.vision = later.vision.or(self.vision);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -2224,7 +2253,7 @@ mod tests {
         let effects = outcome(serde_json::json!({"result": {"type":"NotificationResult",
             "status":"success","message":"Opening terminal"},
             "events": [{"type":"state_sync","data":{"model":"m1","provider":"p"}},
-                {"type":"state_sync","data":{"model":"m2"}},
+                {"type":"state_sync","data":{"model":"m2","model_supports_vision":false}},
                 {"type":"working_dir_changed","data":{"path":"/w"}}],
             "side_effects": [{"kind":"open_terminal","cwd":"/w"},
                 {"kind":"run_shell","command":"ls -la","cwd":"","name":"build"},
@@ -2242,6 +2271,7 @@ mod tests {
                 tools_enabled: None,
                 provider: Some("p".into()),
                 model: Some("m2".into()),
+                vision: Some(false),
             }
         );
         assert_eq!(
