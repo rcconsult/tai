@@ -1,7 +1,7 @@
 # Vendored winit
 
 Source: the crates.io release of winit 0.30.13 (rust-windowing/winit),
-Apache-2.0, the version eframe 0.33 pulls in. Only `src/`, `build.rs`,
+Apache-2.0, the version eframe 0.36.2 pulls in. Only `src/`, `build.rs`,
 `Cargo.toml`, the licence, the README and `FEATURES.md` are vendored; the
 first commit that adds this directory is the release unchanged, so
 `git diff` against it shows every patch.
