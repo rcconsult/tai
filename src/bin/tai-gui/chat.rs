@@ -461,6 +461,8 @@ enum Done {
     Sent(Result<(), String>),
     /// The slot kept alive (ADR 0016): shown only in the log when it fails.
     KeptAlive(Result<String, String>),
+    /// Files picked with the paperclip; none if the dialog was cancelled.
+    Picked(Vec<std::path::PathBuf>),
 }
 
 /// How often a chat's engine slot is called while its workspace exists, so
@@ -1365,14 +1367,16 @@ impl ChatPane {
         }
     }
 
-    /// The files waiting to be sent, each with a × to drop it, and the
-    /// paperclip.
+    /// The paperclip, and the files waiting to be sent, each with a × to
+    /// drop it.
     fn attachment_row(&mut self, ui: &mut egui::Ui) {
-        if self.attachments.is_empty() {
-            return;
-        }
         let mut dropped = None;
+        let mut pick = false;
         ui.horizontal_wrapped(|ui| {
+            pick = ui
+                .small_button("📎 Attach…")
+                .on_hover_text("Attach files to the next message; you can also drop or paste them")
+                .clicked();
             for (n, file) in self.attachments.iter().enumerate() {
                 let kind = if file.is_image() { "🖼" } else { "📄" };
                 ui.label(format!("{kind} {} · {}", file.name, file.size()));
@@ -1387,6 +1391,20 @@ impl ChatPane {
         });
         if let Some(n) = dropped {
             self.attachments.remove(n);
+        }
+        if pick {
+            // The system's file dialog, off the UI thread so the window
+            // keeps drawing; rfd's async dialog runs on the main thread
+            // itself where the platform needs it (macOS).
+            let folder = self.folder.clone();
+            self.job(ui.ctx(), "file-picker", move || {
+                let mut dialog = rfd::AsyncFileDialog::new().set_title("Attach to the chat");
+                if let Some(folder) = folder {
+                    dialog = dialog.set_directory(folder);
+                }
+                let picked = pollster::block_on(dialog.pick_files()).unwrap_or_default();
+                Done::Picked(picked.iter().map(|f| f.path().to_path_buf()).collect())
+            });
         }
     }
 
@@ -1995,6 +2013,7 @@ impl ChatPane {
                 // The meter is a hint: it stays as it was.
                 Done::Context(Err(why)) => tracing::warn!("chat: context info: {why}"),
                 Done::KeptAlive(Ok(_)) => {}
+                Done::Picked(paths) => self.attach_paths(paths),
                 Done::KeptAlive(Err(why)) => tracing::warn!("chat: keeping the slot alive: {why}"),
                 Done::Roster(Err(why)) => {
                     tracing::warn!("chat: commands: {why}");
