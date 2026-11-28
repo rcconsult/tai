@@ -1435,6 +1435,22 @@ fn main() -> eframe::Result {
             // Windows host), so the chat input's cursor holds still.
             cc.egui_ctx
                 .all_styles_mut(|style| style.visuals.text_cursor.blink = false);
+            // The chat's, the panes' and the menus' text at the terminals'
+            // size, so they read alike (egui's default body and buttons are
+            // 12.5, its monospace 12). Ctrl+= / Ctrl+- (Cmd on macOS) zoom
+            // the whole window, terminals included: egui's keyboard zoom
+            // changes pixels_per_point, which the terminal's cells follow.
+            let size = f32::from(shortcuts::DEFAULT_FONT_SIZE);
+            cc.egui_ctx.all_styles_mut(|style| {
+                for (text_style, font) in style.text_styles.iter_mut() {
+                    match text_style {
+                        egui::TextStyle::Body
+                        | egui::TextStyle::Button
+                        | egui::TextStyle::Monospace => font.size = size,
+                        _ => {}
+                    }
+                }
+            });
             // Chat links come from model output: show where one goes before
             // it's clicked. egui shows a link's URL on hover only with this
             // set (egui 0.36.2 `widgets/hyperlink.rs`); it's off by default.

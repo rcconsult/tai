@@ -10,8 +10,10 @@ use std::time::{Duration, Instant};
 use libghostty_vt::{key::Mods, paste};
 use macroquad::input::KeyCode;
 
-/// Default font size in logical points.
-pub const DEFAULT_FONT_SIZE: u16 = 10;
+/// Default font size in logical points: 12, the size of tai-gui's chat
+/// and panes' text, so a terminal reads alike beside them (the owner's
+/// choice, 2026-11-28; it was 10).
+pub const DEFAULT_FONT_SIZE: u16 = 12;
 /// Smallest and largest font size the font-size shortcuts allow.
 pub const MIN_FONT_SIZE: u16 = 8;
 pub const MAX_FONT_SIZE: u16 = 48;
