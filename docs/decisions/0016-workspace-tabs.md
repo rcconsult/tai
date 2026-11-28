@@ -1,6 +1,7 @@
 # ADR 0016: Workspace tabs in tai-gui, each a project of its own
 
-- **Status:** Proposed 2026-11-29. The owner chose workspace tabs as the
+- **Status:** Accepted 2026-11-29 (owner), with idle slots kept alive
+  (Accepted risks). Proposed 2026-11-29. The owner chose workspace tabs as the
   next item on ADR 0011's list and settled the three questions below
   (what a workspace owns, how aliases are scoped, the keys) the same day.
   The macOS session reviewed it from the sources (keys, menus, input
@@ -130,9 +131,9 @@ panes in one window and switch between them; tmux has sessions.
   `cleanup_expired_sessions`, `_session_timeout = 3600`). `ppxai.rs`
   recreates it on the next call (`conversation`), with a fresh
   conversation. Today's single chat has the same risk; a workspace left
-  in the background makes it likelier. Before step 2, pick one: keep a
-  workspace's slot alive with a cheap call while it exists, or reload its
-  conversation by name when the slot comes back.
+  in the background makes it likelier. The owner chose (2026-11-29) to
+  keep every workspace's slot alive: a cheap call on each slot well
+  inside the hour while the workspace exists, from step 2 on.
 - Shells in hidden workspaces keep running and producing output; their
   panes don't draw, but their terminals' state updates.
 - Ctrl+Alt+PageUp/PageDown or Ctrl+Alt+digits may be taken by a desktop
