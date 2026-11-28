@@ -1,0 +1,118 @@
+# ADR 0016: Workspace tabs in tai-gui, each a project of its own
+
+- **Status:** Proposed 2026-11-29. The owner chose workspace tabs as the
+  next item on ADR 0011's list and settled the three questions below
+  (what a workspace owns, how aliases are scoped, the keys) the same day.
+- **Deciders:** owner. Written by the Claude session on the Windows dev
+  host.
+- **Related:** [ADR 0011](0011-native-gui-egui.md) (tai-gui; "workspace
+  tabs" is on its list of what's still to build),
+  [ADR 0013](0013-terminals-by-alias.md) (terminals by number or name),
+  [ADR 0010](0010-engine-link-loopback-tcp.md) (one `ppxai-server` child),
+  ppxai ADR 0018 (runs know their conversation).
+
+## Context
+
+tai-gui has one layout per window (`src/bin/tai-gui/main.rs`, `App`): one
+`egui_dock` dock with one chat pane, one preview (runs) pane, the
+terminals, and the image and text tabs `/show` opens. To work on two
+projects at once a user needs two windows or one crowded dock.
+
+ppxai already serves several chats from one client: each chat pane opens
+an engine slot of its own (`X-Session-Id`, `src/bin/tai-gui/ppxai.rs`),
+and a slot holds its own conversation, folder and tools setting. Runs are
+stamped with the conversation they came from (ppxai ADR 0018), so a runs
+pane follows one conversation.
+
+Workspaces in other tools: WezTerm and herdr keep named workspaces of
+panes in one window and switch between them; tmux has sessions.
+
+## Decision
+
+1. **A workspace owns everything a project needs.** Each has:
+   - its own dock layout, hidden tabs, zoom and tab places;
+   - its own chat pane, on its own engine slot: its own conversation,
+     folder, provider and model, and tools setting;
+   - its own preview pane, showing the runs of its conversation;
+   - the terminals opened in it, and the image and text tabs `/show`
+     opened from its chat.
+
+   One `ppxai-server` serves them all (ADR 0010). Terminals in a
+   workspace that isn't shown keep running: their shells and pty readers
+   go on, and only drawing waits.
+2. **Terminal aliases stay window-wide** (ADR 0013). Numbers and names
+   are unique across the window, so `/terminal build` from any
+   workspace's chat reaches the same terminal, and switches to the
+   workspace holding it. A plain `/terminal`, or `run_shell`, goes to the
+   last terminal of the chat's own workspace. A new terminal a chat asks
+   for opens in that chat's workspace, in its folder.
+3. **A workspace tab strip** sits above the dock: one tab per workspace,
+   titled by its name (default "Workspace 1", "Workspace 2"…), with a `+`
+   for a new one. Double-click renames; closing asks first when any of
+   its terminals is busy (ADR 0013's rule), then ends its shells and
+   releases its engine slot. The last workspace can't be closed; closing
+   the window is quitting. View > Workspaces lists them too.
+4. **Keys** (the owner's choice), taken before any pane sees them:
+   - Ctrl+Alt+1…9: go to workspace 1…9;
+   - Ctrl+Alt+PageUp / PageDown: the previous / next workspace;
+   - Ctrl+Alt+N: a new workspace;
+   - on macOS, Cmd+Ctrl instead of Ctrl+Alt.
+
+   **AltGr on Windows** arrives as Ctrl+Alt, and on common layouts it
+   types characters on the digit keys (Swiss French AltGr+2 is `@`,
+   AltGr+3 `#`; German AltGr+7 `{`; Slovak AltGr+1 `~`). A Ctrl+Alt chord
+   that types text is text: only one that types nothing switches. tai-gui
+   pairs a key with the text that follows it (ADR 0014 step 5), so the
+   decision is made once the key's text, if any, has come. Linux (AltGr
+   is its own modifier there) and macOS (Cmd+Ctrl) don't have this case.
+5. **A new workspace** starts with the starting layout (chat, a terminal
+   and preview) in the folder of the workspace it was opened from, or the
+   launch folder for the first.
+6. **Nothing is restored** when tai-gui starts again, as for terminals
+   (ADR 0013 decision 5); saving workspaces is a later decision.
+7. **Order of work**, each step checked on all three hosts:
+   1. split `App` into a window part (terminals and their aliases, the
+      engine, quitting) and a `Workspace` part (dock, chat, runs, images,
+      texts, zoom, hidden tabs, last terminal), with one workspace, so
+      nothing changes for the user;
+   2. the workspace strip, new, switch, rename and close;
+   3. the keys, with the AltGr rule;
+   4. `/terminal` across workspaces (decision 2).
+
+## Why this and not the alternatives
+
+- **Layout and terminals only, one shared chat.** Simpler, but the chat
+  then has one folder and one conversation for every project, and its
+  runs mix; the owner chose independent workspaces.
+- **Per-workspace aliases.** `/terminal build` would mean a different
+  terminal in each workspace, and a chat couldn't reach another
+  workspace's terminal; window-wide names are what ADR 0013 users expect.
+- **Ctrl+Tab or Ctrl+Shift+digits.** Browser-like, but programs get those
+  today (the Kitty keyboard protocol reports them), so tai would take
+  keys away from the terminal.
+- **One window per project.** Works today, but the OS window switcher
+  doesn't know which window is which project, and each window starts its
+  own `ppxai-server`.
+
+## Accepted risks
+
+- Every workspace holds an engine slot, and ppxai drops a slot unused
+  for an hour (`ppxai/server/session_manager.py`,
+  `cleanup_expired_sessions`, `_session_timeout = 3600`). `ppxai.rs`
+  recreates it on the next call (`conversation`), with a fresh
+  conversation. Today's single chat has the same risk; a workspace left
+  in the background makes it likelier. Before step 2, pick one: keep a
+  workspace's slot alive with a cheap call while it exists, or reload its
+  conversation by name when the slot comes back.
+- Shells in hidden workspaces keep running and producing output; their
+  panes don't draw, but their terminals' state updates.
+- Ctrl+Alt+PageUp/PageDown or Ctrl+Alt+digits may be taken by a desktop
+  environment on Linux before tai sees them.
+
+## Triggers to revisit
+
+- A user wants workspaces back after a restart: decide what to save
+  (layout, folders, conversations) and where.
+- ppxai gains a server-side notion of a project or workspace: map tai's
+  workspaces onto it.
+- More than nine workspaces in real use: a switcher by name.
