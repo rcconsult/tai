@@ -16,7 +16,9 @@ embeddable terminal library). It runs on Linux, macOS and Windows 11.
   A preview pane shows the runs that `/run` and `/task` start, with their
   sources, consent card and Resume. `/edit` opens a file in an editor in
   a new terminal tab, and `/show` opens a text file in a viewer tab.
-  Workspace tabs are still to come.
+  Workspace tabs (ADR 0016) keep several projects in one window, each
+  with its own chat, runs and terminals: the strip above the panes, or
+  Ctrl+Alt+1…9, PageUp, PageDown and N (Cmd+Ctrl on macOS).
 
 [ADR 0001](docs/decisions/0001-stack-rust-libghostty-vt-ppxai-server.md)
 explains the stack.
