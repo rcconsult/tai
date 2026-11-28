@@ -160,6 +160,21 @@ impl Workspace {
     /// active tab, or in the first stack if that one has gone (closing a
     /// stack's last tab removes the stack).
     pub fn show(&mut self, tab: Tab) {
+        // The Files pane comes back as its own column at the chat's left,
+        // where it starts; its old place is gone with its leaf, and the
+        // chat's stack was taking it (found on Linux and macOS).
+        if tab == Tab::Files
+            && let Some(chat) = self.dock.find_tab(&Tab::Chat)
+            && chat.surface == egui_dock::SurfaceIndex::main()
+        {
+            self.dock
+                .main_surface_mut()
+                .split_left(chat.node, 0.3, vec![Tab::Files]);
+            if let Some(path) = self.dock.find_tab(&tab) {
+                _ = self.dock.set_active_tab(path);
+            }
+            return;
+        }
         let place = self.last_place.get(&tab).copied();
         match place.and_then(|path| self.dock.leaf_mut(path).ok()) {
             Some(leaf) => leaf.append_tab(tab),

@@ -54,6 +54,10 @@ pub struct FilesPane {
     open: HashSet<String>,
     /// The entry last clicked, by its full path.
     selected: Option<String>,
+    /// A file clicked once, shown when no second click follows in time, so
+    /// a double-click edits it without showing it first (found on Linux and
+    /// macOS): its relative path and when it was clicked.
+    pending_show: Option<(String, f64)>,
     actions: Vec<FileAction>,
 }
 
@@ -74,6 +78,19 @@ impl FilesPane {
             self.selected = None;
         }
         self.collect();
+        // A single click shows its file once the double-click time has
+        // passed (egui's `max_double_click_delay`).
+        let now = ui.input(|i| i.time);
+        let delay = ui.ctx().options(|o| o.input_options.max_double_click_delay);
+        if let Some((path, at)) = self.pending_show.take() {
+            if now - at >= delay {
+                self.actions.push(FileAction::Show(path));
+            } else {
+                self.pending_show = Some((path, at));
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(delay - (now - at)));
+            }
+        }
         ui.horizontal(|ui| {
             if ui
                 .small_button("⬆")
@@ -137,6 +154,7 @@ impl FilesPane {
                 _ => response,
             };
             if response.double_clicked() {
+                self.pending_show = None;
                 self.actions.push(if entry.is_dir {
                     FileAction::Cd(full.clone())
                 } else {
@@ -151,7 +169,8 @@ impl FilesPane {
                         self.open.insert(full.clone());
                     }
                 } else {
-                    self.actions.push(FileAction::Show(self.relative(&full)));
+                    let time = ui.input(|i| i.time);
+                    self.pending_show = Some((self.relative(&full), time));
                 }
             }
             response.context_menu(|ui| self.menu(ui, &full, entry.is_dir));

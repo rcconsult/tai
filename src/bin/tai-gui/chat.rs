@@ -221,6 +221,9 @@ pub struct ChatPane {
     /// than send (found on Linux: after an argument's space ppxai offers
     /// the folders again, and Enter could never send).
     navigated: bool,
+    /// Give the box the focus, with the caret at the end, next frame: the
+    /// Files pane added a reference.
+    focus_input: bool,
     /// Where the list was drawn: a press on it takes the focus from the
     /// box, and the list stays until the click ends.
     list_rect: Option<egui::Rect>,
@@ -918,13 +921,15 @@ impl ChatPane {
         }
     }
 
-    /// Add `@path` to the message being written, for ppxai to read in.
+    /// Add `@path` to the message being written, for ppxai to read in,
+    /// and put the caret after it in the box.
     pub fn add_reference(&mut self, reference: &str) {
         if !self.input.is_empty() && !self.input.ends_with(char::is_whitespace) {
             self.input.push(' ');
         }
         self.input.push_str(reference);
         self.input.push(' ');
+        self.focus_input = true;
     }
 
     pub fn folder(&self) -> Option<&str> {
@@ -956,6 +961,7 @@ impl ChatPane {
             pick: 0,
             asked: None,
             navigated: false,
+            focus_input: false,
             list_rect: None,
             turn: None,
             tools: None,
@@ -1191,6 +1197,12 @@ impl ChatPane {
                             "Ask… (Enter sends, Shift+Enter for a new line, /run <prompt> runs one-shot)"
                         }),
                 );
+                if std::mem::take(&mut self.focus_input) {
+                    typed.request_focus();
+                    cursor_to_end(ui.ctx(), input_id, &self.input);
+                    // Nothing to complete at the end of a fresh reference.
+                    self.asked = Some(self.input.clone());
+                }
                 self.input_focused = typed.has_focus();
                 if typed.changed() {
                     self.fonts.cover(ui.ctx(), &self.input);
