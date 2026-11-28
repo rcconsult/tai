@@ -4,8 +4,8 @@
   next item on ADR 0011's list and settled the three questions below
   (what a workspace owns, how aliases are scoped, the keys) the same day.
   The macOS session reviewed it from the sources (keys, menus, input
-  methods), and the Linux session from GNOME's keybinding settings; the
-  macOS live key check is pending.
+  methods) and checked the keys live, and the Linux session from GNOME's
+  keybinding settings.
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
 - **Related:** [ADR 0011](0011-native-gui-egui.md) (tai-gui; "workspace
@@ -80,9 +80,11 @@ panes in one window and switch between them; tmux has sessions.
 
    On macOS (macOS session's review): Cmd+Ctrl+1…9 and Cmd+Ctrl+N have no
    system or AppKit default. Mac laptop keyboards have no PageUp/PageDown
-   (they're Fn+Up/Down), so macOS also gets a previous/next pair without
-   Fn, Cmd+Ctrl+Left/Right, if a live check shows Spaces and Mission
-   Control (Ctrl+arrows) don't take it with Cmd added. Don't add Shift
+   (they're Fn+Up/Down); Cmd+Ctrl+Fn+Up/Down reaches tai-gui, and macOS
+   also gets Cmd+Ctrl+Left/Right as a previous/next pair without Fn.
+   Checked live on macOS 12: every one of these chords reaches tai-gui,
+   and none opens Mission Control or moves a Space (Ctrl+arrows alone
+   do). Don't add Shift
    variants on 3, 4 or 5 (Shift+Cmd+Ctrl+3/4 are screenshot keys), and
    keep clear of Cmd+Ctrl+Q (lock screen), Cmd+Ctrl+D (look up) and
    Cmd+Ctrl+Space (the emoji picker).
