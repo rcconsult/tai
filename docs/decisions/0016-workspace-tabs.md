@@ -4,7 +4,8 @@
   next item on ADR 0011's list and settled the three questions below
   (what a workspace owns, how aliases are scoped, the keys) the same day.
   The macOS session reviewed it from the sources (keys, menus, input
-  methods); its live key check and the Linux review are pending.
+  methods), and the Linux session from GNOME's keybinding settings; the
+  macOS live key check is pending.
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
 - **Related:** [ADR 0011](0011-native-gui-egui.md) (tai-gui; "workspace
@@ -65,8 +66,12 @@ panes in one window and switch between them; tmux has sessions.
    AltGr+3 `#`; German AltGr+7 `{`; Slovak AltGr+1 `~`). A Ctrl+Alt chord
    that types text is text: only one that types nothing switches. tai-gui
    pairs a key with the text that follows it (ADR 0014 step 5), so the
-   decision is made once the key's text, if any, has come. Linux (AltGr
-   is its own modifier there) and macOS (Cmd+Ctrl) don't have this case.
+   decision is made once the key's text, if any, has come. The rule
+   applies on every platform: on Linux AltGr is its own modifier
+   (ISO_Level3_Shift), but the xkb option `lv3:lalt_switch` makes the
+   left Alt a level-3 key too, and then Ctrl+Alt+digit types text there
+   as well. Keypad digits are the main digits (ADR 0014 step 5), so
+   Ctrl+Alt+keypad 1…9 switch too.
 
    The keys follow the shortcut rule of ADR 0014 step 5: their press,
    repeats and release never reach a program, or a Kitty-protocol program
@@ -129,7 +134,18 @@ panes in one window and switch between them; tmux has sessions.
 - Shells in hidden workspaces keep running and producing output; their
   panes don't draw, but their terminals' state updates.
 - Ctrl+Alt+PageUp/PageDown or Ctrl+Alt+digits may be taken by a desktop
-  environment on Linux before tai sees them.
+  environment on Linux before tai sees them. On Pop!_OS with GNOME Shell
+  42.9 (X11 and Wayland, Linux session's review of the effective
+  keybinding settings) none is: GNOME holds Ctrl+Alt+arrows, Tab, Esc, T,
+  Delete and F1–F12, and its workspace keys are Super-based. KDE and Xfce
+  are unchecked.
+- Programs lose those chords. In the legacy encoding Ctrl+Alt+digit is
+  ESC and the digit's Ctrl byte, so a few are other spellings of shell
+  bindings (Ctrl+Alt+8 is ESC DEL, bash's and zsh's backward-kill-word,
+  which Alt+Backspace also sends; Ctrl+Alt+3 is ESC ESC, bash's
+  completion), each with its usual key besides. Emacs binds C-M-digits
+  to digit-argument, which M-digit also does. Windows Terminal uses
+  Ctrl+Alt+1…9 for its own tabs the same way.
 - If tai-gui ever opens a second window on macOS, native window tabs
   (`set_allows_automatic_window_tabbing`) stay off, so no second tab bar
   appears beside the workspace strip.
