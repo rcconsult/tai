@@ -17,13 +17,15 @@ text the macOS text input system hands over with no key (ADR 0015).
    macroquad and miniquad.
 2. `src/platform_impl/macos/view.rs`, `insertText:replacementRange:`:
    text with no composition, sent outside `keyDown` (the emoji picker,
-   dictation), is an `Ime::Commit` while IME is allowed. Upstream commits
+   dictation), is an `Ime::Commit`, even with IME off (the picker takes
+   the key window, so the app has turned IME off by then). Upstream commits
    only with marked text, so that text was dropped. A new `in_key_down`
    flag, set around `interpretKeyEvents`, keeps typed text going as the
    key's text, as before.
 3. `src/platform_impl/macos/menu.rs`: an empty "Edit" menu in the
    default menu bar, where AppKit adds "Emoji & Symbols" (Ctrl+Cmd+Space)
-   and dictation, as in any Mac app. It has no items of its own, so no
+   and dictation, as in any Mac app; the menu-bar item needs the title
+   too, or AppKit leaves the menu empty. It has no items of its own, so no
    key equivalent takes Cmd+C/V/X/A from the app.
 
 Drop a patch once a winit release that eframe uses does the same.

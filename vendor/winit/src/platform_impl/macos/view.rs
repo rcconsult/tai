@@ -417,15 +417,13 @@ declare_class!(
                 self.queue_event(WindowEvent::Ime(Ime::Preedit(String::new(), None)));
                 self.queue_event(WindowEvent::Ime(Ime::Commit(string)));
                 self.ivars().ime_state.set(ImeState::Committed);
-            } else if !self.ivars().in_key_down.get()
-                && self.ivars().ime_allowed.get()
-                && !is_control
-                && !string.is_empty()
-            {
+            } else if !self.ivars().in_key_down.get() && !is_control && !string.is_empty() {
                 // tai patch 2: text with no key and no composition (the
                 // emoji picker, dictation) is a commit too; upstream drops
                 // it. Typed text, inside keyDown, still goes as the key's
-                // text.
+                // text. Not gated on ime_allowed: the picker takes the key
+                // window, so the app has turned IME off by the time the
+                // text arrives (macOS session trace).
                 self.queue_event(WindowEvent::Ime(Ime::Commit(string)));
             }
         }
