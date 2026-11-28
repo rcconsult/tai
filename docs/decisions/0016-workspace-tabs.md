@@ -1,7 +1,9 @@
 # ADR 0016: Workspace tabs in tai-gui, each a project of its own
 
 - **Status:** Accepted 2026-11-29 (owner), with idle slots kept alive
-  (Accepted risks). Proposed 2026-11-29. The owner chose workspace tabs as the
+  (Accepted risks). Steps 1-3 implemented 2026-11-29 and checked on
+  Windows, Linux and macOS; step 4 (`/terminal` across workspaces) came
+  with step 2. Proposed 2026-11-29. The owner chose workspace tabs as the
   next item on ADR 0011's list and settled the three questions below
   (what a workspace owns, how aliases are scoped, the keys) the same day.
   The macOS session reviewed it from the sources (keys, menus, input
@@ -117,6 +119,30 @@ panes in one window and switch between them; tmux has sessions.
    2. the workspace strip, new, switch, rename and close;
    3. the keys, with the AltGr rule;
    4. `/terminal` across workspaces (decision 2).
+
+## Implementation notes (2026-11-29)
+
+- **Background work.** A chat streams its answer and runs its jobs only
+  when something reads them, which was the pane's drawing. Each chat and
+  runs pane now has an `update` the app calls every frame for every
+  workspace; this also fixed a chat whose tab was hidden stalling its
+  answer, which happened before workspaces.
+- **Ownership of terminals.** A workspace holds the terminals in its
+  dock and its editors' (`App::terminals_in`); closing one finds its
+  workspace, and `/terminal` with another workspace's alias goes there.
+- **Keys.** On Windows the AltGr key reaches tai-gui with no modifiers
+  and its text, so it never collides; only the left Ctrl+Alt is the
+  chord. On Linux AltGr is Level3, and with `lv3:lalt_switch` the left
+  Alt is too, so those users can't reach the keys with it; egui-winit
+  drops text while Ctrl is held, so the text rule doesn't come into
+  play there. A digit with no workspace behind it is still taken.
+- **Rename.** The Enter or Escape that ends a rename is consumed, or the
+  terminal that takes the focus back gets it (both peers found the
+  Escape).
+- **Known cosmetic gaps.** On X11 IBus's candidate window stays up for a
+  moment after a switch, until a pane of the new workspace is clicked.
+  A new workspace takes the first free "Workspace N", and terminal
+  numbers are reused once freed.
 
 ## Why this and not the alternatives
 
