@@ -128,6 +128,7 @@ yeslogic-fontconfig-sys = "6.0.1"
 [patch.crates-io]
 macroquad = { path = "vendor/macroquad" }
 miniquad = { path = "vendor/miniquad" }
+winit = { path = "vendor/winit" }
 
 # Optimize dependencies in dev builds. Font parsing and glyph rasterizing
 # live in dependencies: when tai used fontdue, a font-size step took ~1.1 s
