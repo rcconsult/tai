@@ -298,6 +298,82 @@ fn zoom_chord(i: &mut egui::InputState) -> bool {
     i.consume_key(mods, egui::Key::Z)
 }
 
+/// What a workspace key asked for (ADR 0016 decision 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorkspaceKey {
+    /// Ctrl+Alt+1…9: the workspace with that number.
+    Go(usize),
+    /// Ctrl+Alt+PageUp, and Cmd+Ctrl+Left on macOS.
+    Previous,
+    /// Ctrl+Alt+PageDown, and Cmd+Ctrl+Right on macOS.
+    Next,
+    /// Ctrl+Alt+N.
+    New,
+}
+
+/// Take this frame's workspace key out of `events`, before any pane sees
+/// it: Ctrl+Alt with a digit, PageUp, PageDown or N (Cmd+Ctrl on macOS,
+/// with Left and Right too, as laptops have no PageUp). A chord that types
+/// text is text, not a workspace key: AltGr arrives as Ctrl+Alt on
+/// Windows, and on Swiss French, German or Slovak layouts it types `@`,
+/// `{`, `~` on the digits; egui-winit sends that text as the next event.
+/// The key's repeats are taken too, and do nothing; its release reaches no
+/// program, since its press didn't (src/term/keys.rs).
+fn take_workspace_key(events: &mut Vec<egui::Event>, macos: bool) -> Option<WorkspaceKey> {
+    let chord = |m: &egui::Modifiers| {
+        if macos {
+            m.mac_cmd && m.ctrl && !m.alt && !m.shift
+        } else {
+            m.ctrl && m.alt && !m.shift && !m.mac_cmd
+        }
+    };
+    let which = |key: egui::Key| {
+        use egui::Key as K;
+        Some(match key {
+            K::Num1 => WorkspaceKey::Go(1),
+            K::Num2 => WorkspaceKey::Go(2),
+            K::Num3 => WorkspaceKey::Go(3),
+            K::Num4 => WorkspaceKey::Go(4),
+            K::Num5 => WorkspaceKey::Go(5),
+            K::Num6 => WorkspaceKey::Go(6),
+            K::Num7 => WorkspaceKey::Go(7),
+            K::Num8 => WorkspaceKey::Go(8),
+            K::Num9 => WorkspaceKey::Go(9),
+            K::PageUp => WorkspaceKey::Previous,
+            K::PageDown => WorkspaceKey::Next,
+            K::ArrowLeft if macos => WorkspaceKey::Previous,
+            K::ArrowRight if macos => WorkspaceKey::Next,
+            K::N => WorkspaceKey::New,
+            _ => return None,
+        })
+    };
+    let mut taken = None;
+    let mut i = 0;
+    while i < events.len() {
+        let found = match &events[i] {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                repeat,
+                modifiers,
+                ..
+            } if chord(modifiers) => which(*key).map(|k| (k, *repeat)),
+            _ => None,
+        };
+        let types_text = matches!(events.get(i + 1), Some(egui::Event::Text(_)));
+        match found {
+            Some((key, repeat)) if !types_text => {
+                events.remove(i);
+                if !repeat && taken.is_none() {
+                    taken = Some(key);
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    taken
+}
+
 /// Frames per second and what asked for them, logged when
 /// `TAI_FRAME_STATS=1`, for ADR 0011's measurements.
 struct FrameStats {
@@ -991,6 +1067,20 @@ impl eframe::App for App {
                 ui.ctx().request_repaint();
             }
         }
+        // Workspace keys, taken before any pane sees them (ADR 0016).
+        let macos = cfg!(target_os = "macos");
+        match ui.input_mut(|i| take_workspace_key(&mut i.events, macos)) {
+            Some(WorkspaceKey::Go(n)) => self.switch_to(n - 1),
+            Some(WorkspaceKey::Previous) => {
+                let n = self.workspaces.len();
+                self.switch_to((self.active + n - 1) % n);
+            }
+            Some(WorkspaceKey::Next) => {
+                self.switch_to((self.active + 1) % self.workspaces.len());
+            }
+            Some(WorkspaceKey::New) => self.new_workspace(ui.ctx()),
+            None => {}
+        }
         // Taken before any pane sees the keys, so the shell doesn't get it.
         if ui.input_mut(zoom_chord) {
             self.workspaces[self.active].toggle_zoom();
@@ -1318,7 +1408,65 @@ fn select_all(ctx: &egui::Context, id: egui::Id, text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Tab, Terminals, initial_layout};
+    use super::{Tab, Terminals, WorkspaceKey, initial_layout, take_workspace_key};
+    use eframe::egui;
+
+    fn key(key: egui::Key, modifiers: egui::Modifiers, repeat: bool) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat,
+            modifiers,
+        }
+    }
+
+    /// Ctrl+Alt+2 is workspace 2 unless it typed text (AltGr+2 is `@` on a
+    /// Swiss French layout), and the key never reaches a pane.
+    #[test]
+    fn a_workspace_key_is_taken_unless_it_types_text() {
+        let ctrl_alt = egui::Modifiers {
+            ctrl: true,
+            alt: true,
+            ..Default::default()
+        };
+        let mut events = vec![key(egui::Key::Num2, ctrl_alt, false)];
+        assert_eq!(
+            take_workspace_key(&mut events, false),
+            Some(WorkspaceKey::Go(2))
+        );
+        assert!(events.is_empty());
+
+        let mut events = vec![
+            key(egui::Key::Num2, ctrl_alt, false),
+            egui::Event::Text("@".into()),
+        ];
+        assert_eq!(take_workspace_key(&mut events, false), None);
+        assert_eq!(events.len(), 2);
+
+        // Repeats are taken and do nothing; plain Ctrl+2 isn't a chord.
+        let mut events = vec![
+            key(egui::Key::PageDown, ctrl_alt, true),
+            key(egui::Key::Num2, egui::Modifiers::CTRL, false),
+        ];
+        assert_eq!(take_workspace_key(&mut events, false), None);
+        assert_eq!(events.len(), 1);
+
+        // macOS: Cmd+Ctrl, with Left and Right.
+        let cmd_ctrl = egui::Modifiers {
+            ctrl: true,
+            mac_cmd: true,
+            command: true,
+            ..Default::default()
+        };
+        let mut events = vec![key(egui::Key::ArrowRight, cmd_ctrl, false)];
+        assert_eq!(
+            take_workspace_key(&mut events, true),
+            Some(WorkspaceKey::Next)
+        );
+        let mut events = vec![key(egui::Key::ArrowRight, cmd_ctrl, false)];
+        assert_eq!(take_workspace_key(&mut events, false), None);
+    }
 
     #[test]
     fn terminals_are_numbered_after_the_first() {

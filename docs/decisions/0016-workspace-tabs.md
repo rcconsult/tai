@@ -74,6 +74,15 @@ panes in one window and switch between them; tmux has sessions.
    as well. Keypad digits are the main digits (ADR 0014 step 5), so
    Ctrl+Alt+keypad 1…9 switch too.
 
+   Checked on Windows (step 3): the AltGr key itself (right Alt) reaches
+   tai-gui with no modifiers and its text, so it never looks like the
+   chord, and `@` on Swiss French types as before. Left Ctrl+Alt+digit,
+   which Windows also treats as AltGr, arrives as Ctrl+Alt with no text
+   (egui-winit drops text while Ctrl is held), so it is the workspace
+   key; before step 3 it typed the AltGr character only because ConPTY
+   turned the encoded chord back into a key the shell read with the
+   layout.
+
    The keys follow the shortcut rule of ADR 0014 step 5: their press,
    repeats and release never reach a program, or a Kitty-protocol program
    gets a release with no press. They're handled in egui, never as
