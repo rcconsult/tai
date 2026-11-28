@@ -204,6 +204,61 @@ impl Client {
         }
     }
 
+    /// Read ppxai's config file again, `POST /config/reload`, as the web
+    /// app's menu does (`/reload` reloads custom commands instead): its
+    /// message.
+    pub fn reload_config(&self) -> Result<String, String> {
+        let body = serde_json::json!({});
+        match self.link.post_json("/config/reload", &body, CALL_TIMEOUT)? {
+            (200, text) => Ok(json(&text)?["message"]
+                .as_str()
+                .unwrap_or("Configuration reloaded")
+                .to_string()),
+            (status, text) => Err(format!("/config/reload: {status}: {}", detail(&text))),
+        }
+    }
+
+    /// Whether `/undo` has a checkpoint to go back to, `GET
+    /// /checkpoint/status`, and if not, ppxai's reason.
+    pub fn checkpoint(&self) -> Result<Result<(), String>, String> {
+        match self.link.get("/checkpoint/status")? {
+            (200, text) => {
+                let v = json(&text)?;
+                let ready = v["enabled"] == true
+                    && v["is_valid"] == true
+                    && v["last_checkpoint"].as_str().is_some_and(|c| !c.is_empty());
+                Ok(if ready {
+                    Ok(())
+                } else {
+                    Err(v["validity_reason"]
+                        .as_str()
+                        .filter(|r| !r.is_empty())
+                        .unwrap_or("No checkpoint yet")
+                        .to_string())
+                })
+            }
+            (status, text) => Err(format!("/checkpoint/status: {status}: {}", detail(&text))),
+        }
+    }
+
+    /// The context files ppxai loaded for the conversation (`AGENTS.md`,
+    /// `CLAUDE.md`, by scope), `GET /context/bootstrap`, and how many of
+    /// their hints apply to the provider and model, `GET /context/hints`:
+    /// what the web app's hints badge shows.
+    pub fn context_files(&self) -> Result<ContextFiles, String> {
+        let bootstrap = match self.link.get("/context/bootstrap")? {
+            (200, text) => json(&text)?,
+            (status, text) => {
+                return Err(format!("/context/bootstrap: {status}: {}", detail(&text)));
+            }
+        };
+        let hints = match self.link.get("/context/hints")? {
+            (200, text) => json(&text)?,
+            (status, text) => return Err(format!("/context/hints: {status}: {}", detail(&text))),
+        };
+        Ok(ContextFiles::parse(&bootstrap, &hints))
+    }
+
     /// How ppxai's config says to restore the last session when a client
     /// starts: `auto_restore` in `GET /status` (ppxai
     /// `config/features.py`, `get_auto_restore_mode`).
@@ -868,6 +923,36 @@ impl CommandOutcome {
                     })
                 })
                 .flatten(),
+        }
+    }
+}
+
+/// The context files ppxai loaded, and the hints that apply.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ContextFiles {
+    /// Each file: its path, its scope (global, project, subdir) and size.
+    pub files: Vec<(String, String, u64)>,
+    /// Provider and model hints that apply now.
+    pub hints: usize,
+}
+
+impl ContextFiles {
+    fn parse(bootstrap: &Value, hints: &Value) -> Self {
+        let count = |key: &str| hints[key].as_array().map_or(0, Vec::len);
+        Self {
+            files: bootstrap["sources"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| {
+                    Some((
+                        s["path"].as_str()?.to_string(),
+                        s["scope"].as_str().unwrap_or_default().to_string(),
+                        s["size"].as_u64().unwrap_or(0),
+                    ))
+                })
+                .collect(),
+            hints: count("provider_hints") + count("model_hints"),
         }
     }
 }
@@ -2113,6 +2198,19 @@ mod tests {
 
     // The shapes below are the ones ppxai's fence pins
     // (tests/test_run_session_contract.py at 0fad3066).
+
+    #[test]
+    fn context_files_parse() {
+        let files = super::ContextFiles::parse(
+            &serde_json::json!({"loaded": true, "sources": [
+                {"path": "/h/.ppxai/AGENTS.md", "scope": "global", "size": 1200},
+                {"path": "/w/CLAUDE.md", "scope": "project", "size": 3500}, {"scope": "x"}]}),
+            &serde_json::json!({"provider_hints": [["a", "b"]], "model_hints": [["c", "d"], ["e", "f"]]}),
+        );
+        assert_eq!(files.files.len(), 2);
+        assert_eq!(files.files[1].1, "project");
+        assert_eq!(files.hints, 3);
+    }
 
     /// A restore's fields and its drained state events; the last
     /// session's pointer; the saved list.

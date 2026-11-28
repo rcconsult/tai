@@ -230,6 +230,11 @@ pub struct ChatPane {
     /// Offer to restore ppxai's last session when the engine is ready: the
     /// first workspace's chat, when tai-gui starts.
     offer_restore: bool,
+    /// The context files ppxai loaded, read with the context meter.
+    context_files: Option<ppxai::ContextFiles>,
+    /// Whether Undo has a checkpoint to go back to, or why not; read with
+    /// the context meter.
+    undo: Result<(), String>,
     /// How many answers have finished: the Sessions window lists again
     /// when it changes, since a finished answer saves the session.
     answers: u64,
@@ -506,6 +511,12 @@ enum Done {
     LastSession(Result<(ppxai::AutoRestore, Option<ppxai::LastSession>), String>),
     /// A session restored or loaded into the slot.
     Restored(Result<ppxai::Restored, String>),
+    /// The context files ppxai loaded, and the hints that apply.
+    ContextFiles(Result<ppxai::ContextFiles, String>),
+    /// Whether /undo has a checkpoint, or why not.
+    Checkpoint(Result<Result<(), String>, String>),
+    /// `POST /config/reload`'s message.
+    ConfigReloaded(Result<String, String>),
     /// Suggestions for the text before the caret that was asked about.
     Completed(String, Result<Vec<ppxai::Completion>, String>),
 }
@@ -984,6 +995,8 @@ impl ChatPane {
             focus_input: false,
             offer_restore: false,
             answers: 0,
+            context_files: None,
+            undo: Err("Not checked yet".into()),
             list_rect: None,
             turn: None,
             tools: None,
@@ -1115,6 +1128,16 @@ impl ChatPane {
             self.job(ctx, "chat-context", move || {
                 Done::Context(asked.context_info())
             });
+            if let Some(asked) = self.client.clone() {
+                self.job(ctx, "chat-context-files", move || {
+                    Done::ContextFiles(asked.context_files())
+                });
+            }
+            if let Some(asked) = self.client.clone() {
+                self.job(ctx, "chat-checkpoint", move || {
+                    Done::Checkpoint(asked.checkpoint())
+                });
+            }
         }
         if let Some(asked) = client
             && self.kept_alive.elapsed() >= KEEP_ALIVE
@@ -1481,6 +1504,63 @@ impl ChatPane {
             if clear.clicked() {
                 self.submit("/clear".into(), client.clone(), ui.ctx());
             }
+            // What the web app's ⋮ menu offers, and /undo: each runs its
+            // slash command, so it does what typing it does; the config
+            // reload calls ppxai's route, as the web app's does. "More…",
+            // since egui's fonts have no ⋮ on Linux (found there).
+            let mut picked = None;
+            let mut reload_config = false;
+            ui.add_enabled_ui(!busy, |ui| {
+                ui.menu_button("More…", |ui| {
+                    // ppxai saves a checkpoint only for agent-mode tasks
+                    // (engine/consent_ops.py), which tai-gui doesn't run
+                    // yet, so Undo says why it can't (found on Linux).
+                    let undo = ui
+                        .add_enabled(
+                            self.undo.is_ok(),
+                            egui::Button::new("Undo the last file change"),
+                        )
+                        .on_hover_text("Put back the files the last agent task changed")
+                        .on_disabled_hover_text(match &self.undo {
+                            Ok(()) => String::new(),
+                            Err(why) => format!(
+                                "{why}. ppxai saves a checkpoint for agent tasks (/auto), \
+                                 which tai-gui doesn't run yet."
+                            ),
+                        });
+                    if undo.clicked() {
+                        picked = Some("/undo");
+                        ui.close();
+                    }
+                    for (label, command, tip) in MENU {
+                        if ui.button(*label).on_hover_text(*tip).clicked() {
+                            picked = Some(*command);
+                            ui.close();
+                        }
+                    }
+                    if ui
+                        .button("Reload the config")
+                        .on_hover_text(
+                            "Read ppxai's config file again (providers, models, prompts)",
+                        )
+                        .clicked()
+                    {
+                        reload_config = true;
+                        ui.close();
+                    }
+                })
+                .response
+                .on_hover_text("Undo, save, export, reload");
+            });
+            if let Some(command) = picked {
+                self.submit(command.into(), client.clone(), ui.ctx());
+            }
+            if reload_config {
+                let asked = client.clone();
+                self.job(ui.ctx(), "chat-reload-config", move || {
+                    Done::ConfigReloaded(asked.reload_config())
+                });
+            }
             // The working directory, as the web app's folder badge: its
             // last part, the whole path on hover; a click edits it.
             if let Some(folder) = self.folder.clone()
@@ -1588,6 +1668,9 @@ impl ChatPane {
                     ui.weak(format!("ppxai-server {} at {}", link.version, link.base));
                     if let Some(info) = &self.context {
                         context_meter(ui, info);
+                    }
+                    if let Some(files) = &self.context_files {
+                        context_files(ui, files);
                     }
                 });
             }
@@ -2378,6 +2461,13 @@ impl ChatPane {
                 Done::Context(Err(why)) => tracing::warn!("chat: context info: {why}"),
                 Done::KeptAlive(Ok(_)) => {}
                 Done::Picked(paths) => self.attach_paths(paths),
+                Done::ContextFiles(Ok(files)) => self.context_files = Some(files),
+                Done::Checkpoint(Ok(undo)) => self.undo = undo,
+                Done::Checkpoint(Err(why)) => tracing::warn!("chat: checkpoint: {why}"),
+                Done::ConfigReloaded(Ok(message)) => self.entries.push(Entry::Note(message)),
+                Done::ConfigReloaded(Err(why)) => self.entries.push(Entry::Error(why)),
+                // A hint, like the meter: it stays as it was.
+                Done::ContextFiles(Err(why)) => tracing::warn!("chat: context files: {why}"),
                 Done::LastSession(Ok((mode, Some(last)))) => match mode {
                     ppxai::AutoRestore::Never => {}
                     ppxai::AutoRestore::Always => self.load_session(None, ctx),
@@ -3332,6 +3422,52 @@ fn complete(input: &str, roster: &ppxai::Roster) -> Option<String> {
         format!("{done}{}", &first[..common])
     };
     (completed.len() > done.len() + prefix.len()).then_some(completed)
+}
+
+/// The chat's More… menu: a label, the slash command it runs, and its hover
+/// text; the web app's ⋮ items (`web/index.html`), and /undo, which it
+/// has as a button.
+const MENU: &[(&str, &str, &str)] = &[
+    (
+        "Save the session",
+        "/save",
+        "Save the conversation under a name",
+    ),
+    (
+        "Export the last answer",
+        "/export",
+        "Write the last answer to a Markdown file",
+    ),
+    (
+        "Reload the context files",
+        "/context reload",
+        "Read AGENTS.md and CLAUDE.md again, after editing them",
+    ),
+    (
+        "Clear injected context",
+        "/context clear",
+        "Forget the files @ references read into the conversation",
+    ),
+];
+
+/// The context files ppxai loaded, after the meter: how many, with each
+/// file's path, scope and size, and the hints that apply, on hover.
+fn context_files(ui: &mut egui::Ui, files: &ppxai::ContextFiles) {
+    if files.files.is_empty() {
+        return;
+    }
+    let mut tip: Vec<String> = files
+        .files
+        .iter()
+        .map(|(path, scope, size)| format!("{path} [{scope}] {:.1} KB", *size as f64 / 1024.0))
+        .collect();
+    tip.push(format!(
+        "{} hints apply to this provider and model",
+        files.hints
+    ));
+    tip.push("/context hints shows them; More… reloads the files".into());
+    ui.weak(format!("Context files: {}", files.files.len()))
+        .on_hover_text(tip.join("\n"));
 }
 
 /// What the web app says when an image is attached for a model that can't
