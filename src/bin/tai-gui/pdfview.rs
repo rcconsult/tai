@@ -23,6 +23,13 @@ use eframe::egui;
 /// Pixels per PDF point a page is rendered at: sharp at 100 % on a 2x
 /// screen, and at 200 % zoom on a 1x one.
 const RENDER_SCALE: f32 = 2.0;
+/// The most pixels a page is rendered to, and the longest side: a page can
+/// declare any size, and at `RENDER_SCALE` a huge one would take gigabytes
+/// and pass the GPU's texture limit (often 8192). An A4 page at 2x is about
+/// 2 MP. A page over the limit is rendered smaller, never refused.
+const MAX_PIXELS: f32 = 16_000_000.0;
+const MAX_SIDE: f32 = 4096.0;
+
 /// Pages kept as textures on each side of those in view.
 const AROUND: usize = 2;
 /// The space between pages, in points.
@@ -178,6 +185,15 @@ impl PdfView {
     }
 }
 
+/// The scale a page of `width` × `height` points is rendered at:
+/// `RENDER_SCALE`, or less to stay within `MAX_PIXELS` and `MAX_SIDE`.
+fn render_scale(width: f32, height: f32) -> f32 {
+    let (width, height) = (width.max(1.0), height.max(1.0));
+    let by_area = (MAX_PIXELS / (width * height)).sqrt();
+    let by_side = MAX_SIDE / width.max(height);
+    RENDER_SCALE.min(by_area).min(by_side)
+}
+
 /// Open `path` and render the pages asked for, until the tab is closed.
 fn render_thread(
     path: &PathBuf,
@@ -214,14 +230,16 @@ fn render_thread(
     let cache = hayro::RenderCache::new();
     let interpreter = hayro::hayro_interpret::InterpreterSettings::default();
     let settings = hayro::RenderSettings::default();
-    let pixmap = hayro::PixmapSettings {
-        x_scale: RENDER_SCALE,
-        y_scale: RENDER_SCALE,
-        bg_color: hayro::vello_cpu::color::palette::css::WHITE,
-    };
     while let Ok(n) = asks.recv() {
         let Some(page) = pages.get(n) else {
             continue;
+        };
+        let (width, height) = page.render_dimensions();
+        let scale = render_scale(width, height);
+        let pixmap = hayro::PixmapSettings {
+            x_scale: scale,
+            y_scale: scale,
+            bg_color: hayro::vello_cpu::color::palette::css::WHITE,
         };
         // hayro is young: a page it panics on is that page's failure, not
         // the tab's.
@@ -239,5 +257,23 @@ fn render_thread(
             s.done.push((n, image));
         }
         repaint.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_PIXELS, MAX_SIDE, RENDER_SCALE, render_scale};
+
+    /// A4 renders at the full scale; a huge page is scaled down to stay
+    /// within the pixel budget and the texture side.
+    #[test]
+    fn huge_pages_render_smaller() {
+        assert_eq!(render_scale(595.0, 842.0), RENDER_SCALE);
+        let (w, h) = (14_400.0, 14_400.0);
+        let s = render_scale(w, h);
+        assert!(w * s * h * s <= MAX_PIXELS + 1.0);
+        assert!(w.max(h) * s <= MAX_SIDE + 0.5);
+        let s = render_scale(100_000.0, 10.0);
+        assert!(100_000.0 * s <= MAX_SIDE + 0.5);
     }
 }
