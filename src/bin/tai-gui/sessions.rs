@@ -17,6 +17,10 @@ type Slot = Arc<Mutex<Option<Result<Vec<SavedSession>, String>>>>;
 const SHOWN: usize = 200;
 
 pub struct SessionsWindow {
+    client: Client,
+    /// The shown chat's finished answers when the list was asked for: a
+    /// new answer saves its session, and the list is asked for again.
+    answers: u64,
     loading: Option<Slot>,
     list: Option<Result<Vec<SavedSession>, String>>,
     filter: String,
@@ -24,7 +28,21 @@ pub struct SessionsWindow {
 
 impl SessionsWindow {
     /// The window, asking ppxai for the list through `client`.
-    pub fn open(client: &Client, ctx: &egui::Context) -> Self {
+    pub fn open(client: &Client, answers: u64, ctx: &egui::Context) -> Self {
+        let mut window = Self {
+            client: client.clone(),
+            answers,
+            loading: None,
+            list: None,
+            filter: String::new(),
+        };
+        window.refresh(ctx);
+        window
+    }
+
+    /// Ask ppxai for the list again; the old one shows until it comes.
+    fn refresh(&mut self, ctx: &egui::Context) {
+        let client = &self.client;
         let slot: Slot = Arc::default();
         let (filled, asked, repaint) = (Arc::clone(&slot), client.clone(), ctx.clone());
         let spawned = std::thread::Builder::new()
@@ -43,19 +61,28 @@ impl SessionsWindow {
                 }
                 repaint.request_repaint();
             });
-        Self {
-            list: spawned
-                .is_err()
-                .then(|| Err("couldn't start a thread".to_string())),
-            loading: spawned.is_ok().then_some(slot),
-            filter: String::new(),
+        match spawned {
+            Ok(_) => self.loading = Some(slot),
+            Err(e) => self.list = Some(Err(format!("couldn't start a thread: {e}"))),
         }
     }
 
     /// Draw the window. Returns whether it's still open, and the session
     /// whose Load was pressed; `can_load` is false while the chat can't
     /// take one (an answer is running).
-    pub fn ui(&mut self, ctx: &egui::Context, can_load: bool) -> (bool, Option<String>) {
+    /// `answers` is the shown chat's count of finished answers: when it
+    /// changed, the list is asked for again (found on macOS: a session
+    /// chatted in kept its old count).
+    pub fn ui(
+        &mut self,
+        ctx: &egui::Context,
+        can_load: bool,
+        answers: u64,
+    ) -> (bool, Option<String>) {
+        if answers != self.answers && self.loading.is_none() {
+            self.answers = answers;
+            self.refresh(ctx);
+        }
         if let Some(slot) = &self.loading
             && let Some(list) = slot.lock().ok().and_then(|mut s| s.take())
         {
@@ -69,10 +96,18 @@ impl SessionsWindow {
             .default_size([560.0, 360.0])
             .collapsible(false)
             .show(ctx, |ui| {
+                let mut again = false;
                 ui.horizontal(|ui| {
                     ui.label("Filter");
                     ui.text_edit_singleline(&mut self.filter);
+                    again = ui.small_button("↻").on_hover_text("List again").clicked();
+                    if self.loading.is_some() {
+                        ui.spinner();
+                    }
                 });
+                if again && self.loading.is_none() {
+                    self.refresh(ui.ctx());
+                }
                 ui.weak("Load replaces the conversation in the shown workspace's chat.");
                 ui.separator();
                 match &self.list {

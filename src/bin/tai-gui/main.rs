@@ -1043,7 +1043,11 @@ impl App {
                         .clicked()
                     {
                         if let Some(client) = chat.client() {
-                            self.sessions = Some(sessions::SessionsWindow::open(client, ui.ctx()));
+                            self.sessions = Some(sessions::SessionsWindow::open(
+                                client,
+                                chat.answers(),
+                                ui.ctx(),
+                            ));
                         }
                         ui.close();
                     }
@@ -1283,7 +1287,7 @@ impl eframe::App for App {
         self.dialogs(ui.ctx());
         if let Some(window) = &mut self.sessions {
             let ws = &mut self.workspaces[self.active];
-            let (open, load) = window.ui(ui.ctx(), ws.chat.can_load());
+            let (open, load) = window.ui(ui.ctx(), ws.chat.can_load(), ws.chat.answers());
             if let Some(name) = load {
                 ws.chat.load_session(Some(name), ui.ctx());
                 ws.focus_tab(Tab::Chat);

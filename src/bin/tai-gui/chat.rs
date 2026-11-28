@@ -230,6 +230,9 @@ pub struct ChatPane {
     /// Offer to restore ppxai's last session when the engine is ready: the
     /// first workspace's chat, when tai-gui starts.
     offer_restore: bool,
+    /// How many answers have finished: the Sessions window lists again
+    /// when it changes, since a finished answer saves the session.
+    answers: u64,
     /// Give the box the focus, with the caret at the end, next frame: the
     /// Files pane added a reference.
     focus_input: bool,
@@ -980,6 +983,7 @@ impl ChatPane {
             navigated: false,
             focus_input: false,
             offer_restore: false,
+            answers: 0,
             list_rect: None,
             turn: None,
             tools: None,
@@ -1032,6 +1036,11 @@ impl ChatPane {
                 None => client.restore_last(),
             })
         });
+    }
+
+    /// How many answers have finished in this chat.
+    pub fn answers(&self) -> u64 {
+        self.answers
     }
 
     /// Whether a session can be loaded now: the engine is ready and no
@@ -1141,6 +1150,9 @@ impl ChatPane {
                 if switched && let Some(client) = &client {
                     let asked = client.clone();
                     self.job(ui.ctx(), "chat-state", move || Done::State(asked.state()));
+                    // A switch can clear messages from the context, so the
+                    // meter is read again (found on macOS).
+                    self.context_stale = true;
                 }
                 web_images_bar(ui);
                 if let Some(client) = &client {
@@ -1310,6 +1322,7 @@ impl ChatPane {
                     }
                     let mut resume = None;
                     let mut restore = false;
+                    let mut fresh = None;
                     for (n, entry) in self.entries.iter_mut().enumerate() {
                         match entry {
                             Entry::Prompt(text) => {
@@ -1366,6 +1379,7 @@ impl ChatPane {
                                         }
                                         if ui.button("Start fresh").clicked() {
                                             *answered = true;
+                                            fresh = Some((n, last.name.clone()));
                                         }
                                     });
                                 }
@@ -1394,6 +1408,15 @@ impl ChatPane {
                     }
                     if restore {
                         self.load_session(None, ui.ctx());
+                    }
+                    // The answered question gives way to what was chosen
+                    // (found on Linux and macOS: it stayed, unanswered).
+                    if let Some((n, name)) = fresh
+                        && let Some(entry) = self.entries.get_mut(n)
+                    {
+                        *entry = Entry::Note(format!(
+                            "Started a fresh conversation; session {name} stays saved"
+                        ));
                     }
                     let mut stop = false;
                     if let Some(turn) = &mut self.turn {
@@ -2590,6 +2613,7 @@ impl ChatPane {
         let stopped = turn.stop.load(Ordering::Relaxed);
         self.turn = None;
         self.context_stale = true;
+        self.answers += 1;
         let (provider, _) = self.picker.choice();
         for (entry, text) in finish(live, stopped, provider.as_deref()) {
             if let Some(text) = text {
