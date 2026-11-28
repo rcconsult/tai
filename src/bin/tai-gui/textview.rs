@@ -369,6 +369,9 @@ fn table(
     let mut clicked = None;
     let height = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
     egui_extras::TableBuilder::new(ui)
+        // The columns size themselves again when the sort changes, so the
+        // header's ▲ or ▼ isn't clipped (found on Linux).
+        .id_salt(("viewer-table", sort))
         .striped(true)
         .resizable(true)
         .columns(

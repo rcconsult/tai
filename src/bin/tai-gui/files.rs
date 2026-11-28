@@ -157,11 +157,20 @@ impl FilesPane {
             };
             if response.double_clicked() {
                 self.pending_show = None;
-                self.actions.push(if entry.is_dir {
-                    FileAction::Cd(full.clone())
-                } else {
-                    FileAction::Edit(self.relative(&full))
-                });
+                let document = crate::opener::is_document(Path::new(&full));
+                let pdf = full.to_lowercase().ends_with(".pdf");
+                // A document isn't edited as text (found on Linux: a
+                // double-click loaded a .docx's bytes into the editor): a
+                // PDF is shown, and an Office file was opened by the first
+                // click already.
+                match (entry.is_dir, document, pdf) {
+                    (true, _, _) => self.actions.push(FileAction::Cd(full.clone())),
+                    (false, true, true) => {
+                        self.actions.push(FileAction::Show(self.relative(&full)))
+                    }
+                    (false, true, false) => {}
+                    (false, false, _) => self.actions.push(FileAction::Edit(self.relative(&full))),
+                }
             } else if response.clicked() {
                 self.selected = Some(full.clone());
                 if entry.is_dir {
