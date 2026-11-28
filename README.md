@@ -114,9 +114,8 @@ iTerm2's `imgcat` doesn't work: it uses iTerm2's own escape sequence
   and on Linux under X11; on Windows dead keys are checked and the input
   method path is untested by hand. On X11 the input method's
   candidate window opens at the window's bottom-left, not at the cursor
-  (a libX11 limit, kept as it is). Open: on macOS the emoji picker and
-  dictation don't reach `tai-gui`. ADR 0015's implementation notes list
-  them.
+  (a libX11 limit, kept as it is). ADR 0015's implementation notes list
+  what is checked and what is open.
 - On Linux `tai` runs on X11 only, through XWayland on a Wayland
   session (ADR 0015 decision 5); the native Wayland work is on branch
   `tai-wayland-native`.

@@ -366,10 +366,13 @@ decisions above.
   `setCursorLocation`; `src/apprt/gtk/class/surface.zig` at 108cacb1);
   there is no XIM recipe for it. Revisit if CJK users on X11 need the
   candidates at the cursor.
-- **tai-gui on macOS: the emoji picker and dictation** don't reach the
+- **tai-gui on macOS: the emoji picker and dictation** didn't reach the
   pane: winit 0.30.13 `insertText` commits only while there is marked
-  text, and tai-gui has no Edit menu for the picker's shortcut. tai
-  (part 3) handles both.
+  text, and tai-gui had no Edit menu for the picker's shortcut. Fixed in
+  a vendored winit (`vendor/winit/TAI-PATCHES.md`, patches 2 and 3,
+  merged `fabfdbc`): the picker opens with Ctrl+Cmd+Space and its text
+  arrives once, checked on macOS; dictation is untested (not available
+  on the test Mac). tai (part 3) handled both already.
 - **A dead key cancelled by Backspace, Escape or an arrow on macOS**
   commits the accent (Option+u then Backspace sends ¨), as Ghostty's
   `committedTextAction` does; not compared with a running Ghostty.
