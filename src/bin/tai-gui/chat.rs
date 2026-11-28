@@ -65,6 +65,8 @@ enum Entry {
     Answer(Reply),
     /// A line from tai or the engine, such as "Interrupted".
     Note(String),
+    /// Something to know before sending, in the warning colour.
+    Warning(String),
     Error(String),
     /// A ppxai command that failed: its result as Markdown, shown in the
     /// error colour.
@@ -211,6 +213,8 @@ pub struct ChatPane {
     turn: Option<Turn>,
     /// Whether the conversation's tools are on; None until ppxai says.
     tools: Option<bool>,
+    /// Whether the model reads images, as ppxai says; None until it has.
+    vision: Option<bool>,
     /// The conversation's working directory, where its tools and `/task`
     /// runs resolve files; None until ppxai says.
     folder: Option<String>,
@@ -465,6 +469,8 @@ enum Done {
     KeptAlive(Result<String, String>),
     /// Files picked with the paperclip; none if the dialog was cancelled.
     Picked(Vec<std::path::PathBuf>),
+    /// The slot's state when the chat starts, `GET /state`.
+    State(Result<ppxai::StateSync, String>),
 }
 
 /// How often a chat's engine slot is called while its workspace exists, so
@@ -549,6 +555,13 @@ enum Loaded {
 }
 
 impl Picker {
+    /// The model in use: the one picked, else the provider's default.
+    fn model(&self) -> Option<&str> {
+        self.model
+            .as_deref()
+            .or_else(|| self.current()?.default_model.as_deref())
+    }
+
     /// The pickers; while `busy`, they can't be changed, since ppxai
     /// refuses a switch while an answer is in flight.
     fn ui(&mut self, ui: &mut egui::Ui, client: Option<&Client>, busy: bool) {
@@ -885,6 +898,7 @@ impl ChatPane {
             paste_watch: PasteWatch::default(),
             turn: None,
             tools: None,
+            vision: None,
             folder: None,
             terminals: Vec::new(),
             viewers: Vec::new(),
@@ -930,6 +944,8 @@ impl ChatPane {
                     self.job(ctx, "chat-tools", move || Done::Tools(asked.tools()));
                     let asked = client.clone();
                     self.job(ctx, "chat-commands", move || Done::Roster(asked.commands()));
+                    let asked = client.clone();
+                    self.job(ctx, "chat-state", move || Done::State(asked.state()));
                     self.context_stale = true;
                     // The conversation works where tai-gui was started, as
                     // a terminal would; ppxai's own default is the home
@@ -986,8 +1002,16 @@ impl ChatPane {
                 ui.add_space(4.0);
                 self.status_line(ui, engine);
                 self.picker.ui(ui, client.as_ref(), busy);
+                let switched = !self.picker.notes.is_empty();
                 for note in self.picker.notes.drain(..) {
                     self.entries.push(Entry::Note(note));
+                }
+                // A switch's state_sync waits for the next message, so the
+                // vision flag is read again now, as the web app does
+                // (`app.js`, `handleModelChange`, `_reanchorFromServer`).
+                if switched && let Some(client) = &client {
+                    let asked = client.clone();
+                    self.job(ui.ctx(), "chat-state", move || Done::State(asked.state()));
                 }
                 web_images_bar(ui);
                 if let Some(client) = &client {
@@ -1104,6 +1128,10 @@ impl ChatPane {
                             Entry::Note(text) => {
                                 ui.add_space(4.0);
                                 ui.weak(egui::RichText::new(text.as_str()).italics());
+                            }
+                            Entry::Warning(text) => {
+                                ui.add_space(4.0);
+                                ui.colored_label(ui.visuals().warn_fg_color, text.as_str());
                             }
                             Entry::Error(why) => {
                                 ui.add_space(4.0);
@@ -1347,12 +1375,24 @@ impl ChatPane {
     pub fn attach_paths(&mut self, paths: impl IntoIterator<Item = std::path::PathBuf>) {
         for path in paths {
             match Attachment::read(&path) {
-                Ok(file) => self.attachments.push(file),
+                Ok(file) => self.add_attachment(file),
                 Err(why) => self
                     .entries
                     .push(Entry::Error(format!("Not attached: {why}"))),
             }
         }
+    }
+
+    /// Add a file to the next message, warning when it's an image the
+    /// model can't read, as the web app does when a file is staged
+    /// (`app.js`, `_stageFile`): ppxai then routes it through a vision
+    /// sidecar or the shell tool if it has one, or refuses the message.
+    fn add_attachment(&mut self, file: Attachment) {
+        if file.is_image() && self.vision == Some(false) {
+            let warning = blind_model_warning(&file.name, self.picker.model());
+            self.entries.push(Entry::Warning(warning));
+        }
+        self.attachments.push(file);
     }
 
     /// The clipboard's image, attached as a PNG, when a paste brought no
@@ -1364,7 +1404,7 @@ impl ChatPane {
         };
         self.pasted += 1;
         match Attachment::png(self.pasted, image.width, image.height, &image.bytes) {
-            Ok(file) => self.attachments.push(file),
+            Ok(file) => self.add_attachment(file),
             Err(why) => self
                 .entries
                 .push(Entry::Error(format!("Not attached: {why}"))),
@@ -1381,9 +1421,18 @@ impl ChatPane {
                 .small_button("📎 Attach…")
                 .on_hover_text("Attach files to the next message; you can also drop or paste them")
                 .clicked();
+            let blind = self.vision == Some(false);
             for (n, file) in self.attachments.iter().enumerate() {
                 let kind = if file.is_image() { "🖼" } else { "📄" };
-                ui.label(format!("{kind} {} · {}", file.name, file.size()));
+                let badge = format!("{kind} {} · {}", file.name, file.size());
+                if file.is_image() && blind {
+                    // The model can change after the file was attached.
+                    let warn = ui.visuals().warn_fg_color;
+                    ui.colored_label(warn, format!("⚠ {badge}"))
+                        .on_hover_text(blind_model_warning(&file.name, self.picker.model()));
+                } else {
+                    ui.label(badge);
+                }
                 if ui
                     .small_button("×")
                     .on_hover_text("Don't send it")
@@ -1945,6 +1994,9 @@ impl ChatPane {
             crate::answer_images::set_workdir(Some(&path));
             self.folder = Some(path);
         }
+        if let Some(vision) = state.vision {
+            self.vision = Some(vision);
+        }
         if let Some(on) = state.tools_enabled {
             if self.tools.is_some_and(|was| was != on) {
                 let state = if on { "on" } else { "off" };
@@ -2018,6 +2070,12 @@ impl ChatPane {
                 Done::Context(Err(why)) => tracing::warn!("chat: context info: {why}"),
                 Done::KeptAlive(Ok(_)) => {}
                 Done::Picked(paths) => self.attach_paths(paths),
+                // Only the vision flag: the folder, the tools and the
+                // pickers load themselves when the chat starts, and the
+                // model picker, synced before its providers arrive, would
+                // load its models over the providers' load.
+                Done::State(Ok(state)) => self.vision = state.vision.or(self.vision),
+                Done::State(Err(why)) => tracing::warn!("chat: state: {why}"),
                 Done::KeptAlive(Err(why)) => tracing::warn!("chat: keeping the slot alive: {why}"),
                 Done::Roster(Err(why)) => {
                     tracing::warn!("chat: commands: {why}");
@@ -2860,6 +2918,17 @@ fn complete(input: &str, roster: &ppxai::Roster) -> Option<String> {
         format!("{done}{}", &first[..common])
     };
     (completed.len() > done.len() + prefix.len()).then_some(completed)
+}
+
+/// What the web app says when an image is attached for a model that can't
+/// read images (`app.js`, `_stageFile`, v1.19.0).
+fn blind_model_warning(name: &str, model: Option<&str>) -> String {
+    format!(
+        "{name} is an image, but {} can't read images. When you send it, ppxai \
+         reads it through a vision sidecar or the shell tool if one is set up, or \
+         refuses the message; a vision-capable model reads it as an image.",
+        model.unwrap_or("the active model")
+    )
 }
 
 /// The keys egui-winit treats as paste (`is_paste_command`): Cmd/Ctrl+V,
