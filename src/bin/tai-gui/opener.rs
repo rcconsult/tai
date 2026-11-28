@@ -69,13 +69,45 @@ fn local(path: &Path) -> bool {
     if path.to_string_lossy().starts_with("//") {
         return false;
     }
-    match path.components().next() {
-        Some(Component::Prefix(prefix)) => {
-            matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
-        }
-        // A rooted path without a prefix is on the current drive.
-        _ => true,
-    }
+    let drive = match path.components().next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(letter),
+            _ => return false,
+        },
+        // A rooted or relative path is on the current folder's drive.
+        _ => std::env::current_dir()
+            .ok()
+            .and_then(|dir| match dir.components().next() {
+                Some(Component::Prefix(p)) => match p.kind() {
+                    Prefix::Disk(letter) | Prefix::VerbatimDisk(letter) => Some(letter),
+                    _ => None,
+                },
+                _ => None,
+            }),
+    };
+    drive.is_none_or(|letter| !remote_drive(letter))
+}
+
+/// Whether drive `letter` is a network drive mapped to a letter (`Z:`), as
+/// Windows records it locally (`GetDriveTypeW`, `DRIVE_REMOTE`), without
+/// contacting the share.
+#[cfg(windows)]
+fn remote_drive(letter: u8) -> bool {
+    /// `DRIVE_REMOTE` (WinBase.h), spelled here to spare windows-sys a
+    /// feature for one constant.
+    const DRIVE_REMOTE: u32 = 4;
+    let root: Vec<u16> = format!("{}:\\", char::from(letter))
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    // SAFETY: `root` is NUL-terminated and outlives the call.
+    let kind = unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) };
+    kind == DRIVE_REMOTE
+}
+
+#[cfg(not(windows))]
+fn remote_drive(_letter: u8) -> bool {
+    false
 }
 
 /// On Windows, `canonicalize` gives `\\?\C:\…`, which some apps don't
