@@ -902,6 +902,31 @@ impl ChatPane {
     }
 
     /// The conversation's working directory, once ppxai has said.
+    /// The engine slot, once the engine is ready: the Files pane lists
+    /// folders through it.
+    pub fn client(&self) -> Option<&Client> {
+        self.client.as_ref()
+    }
+
+    /// Run a slash command as if typed, such as the Files pane's `/show`.
+    pub fn run_command(&mut self, line: String, ctx: &egui::Context) {
+        match self.client.clone() {
+            Some(client) => self.submit(line, client, ctx),
+            None => self.entries.push(Entry::Error(format!(
+                "The engine isn't ready, so {line} wasn't run"
+            ))),
+        }
+    }
+
+    /// Add `@path` to the message being written, for ppxai to read in.
+    pub fn add_reference(&mut self, reference: &str) {
+        if !self.input.is_empty() && !self.input.ends_with(char::is_whitespace) {
+            self.input.push(' ');
+        }
+        self.input.push_str(reference);
+        self.input.push(' ');
+    }
+
     pub fn folder(&self) -> Option<&str> {
         self.folder.as_deref()
     }

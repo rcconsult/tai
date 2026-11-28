@@ -66,6 +66,7 @@ mod attach;
 mod chat;
 mod editor;
 mod engine;
+mod files;
 mod gpu;
 mod grammar;
 mod history;
@@ -107,6 +108,8 @@ enum Tab {
     Image(usize),
     /// A text file `/show` opened, by its index in `App::texts`.
     Text(usize),
+    /// The chat's working folder as a tree (`files.rs`).
+    Files,
 }
 
 impl Tab {
@@ -116,6 +119,7 @@ impl Tab {
             Tab::Chat => "Chat".into(),
             Tab::Terminal(id) => terminals.title(id),
             Tab::Preview => "Preview".into(),
+            Tab::Files => "Files".into(),
             Tab::Image(_) => "Image".into(),
             Tab::Text(_) => "File".into(),
         }
@@ -126,11 +130,14 @@ impl Tab {
 /// stacked on the right, so rotating between them can be tried.
 fn initial_layout(first: TermId) -> DockState<Tab> {
     let mut dock = DockState::new(vec![Tab::Chat]);
-    dock.main_surface_mut().split_right(
+    let [chat, _] = dock.main_surface_mut().split_right(
         NodeIndex::root(),
         0.45,
         vec![Tab::Terminal(first), Tab::Preview],
     );
+    // The Files pane at the left, narrow, as the web app's sidebar.
+    dock.main_surface_mut()
+        .split_left(chat, 0.3, vec![Tab::Files]);
     dock
 }
 
@@ -145,6 +152,7 @@ struct Panes<'a> {
     terminals: &'a mut Terminals,
     chat: &'a mut chat::ChatPane,
     runs: &'a mut runs::RunsPane,
+    files: &'a mut files::FilesPane,
     engine: &'a engine::Engine,
     history: &'a mut history::History,
     images: &'a [std::path::PathBuf],
@@ -194,6 +202,7 @@ impl TabViewer for Panes<'_> {
             },
             Tab::Chat => self.chat.ui(ui, self.engine, self.history),
             Tab::Preview => self.runs.ui(ui),
+            Tab::Files => self.files.ui(ui, self.chat.client(), self.chat.folder()),
             Tab::Image(i) => match self.images.get(*i) {
                 Some(path) => answer_images::show_file(ui, path),
                 None => {
@@ -553,6 +562,36 @@ impl App {
 
     /// View > New terminal: a shell in the conversation's folder, in a tab
     /// beside the terminal that last had the focus.
+    /// Carry out what workspace `w`'s Files pane asked for: its commands
+    /// run in its chat, as if typed.
+    fn file_action(&mut self, w: usize, action: files::FileAction, ctx: &egui::Context) {
+        use files::FileAction as A;
+        let ws = &mut self.workspaces[w];
+        match action {
+            A::Show(path) => ws.chat.run_command(format!("/show {path}"), ctx),
+            A::Edit(path) => ws.chat.run_command(format!("/edit {path}"), ctx),
+            A::Cd(path) => ws.chat.run_command(format!("/cd {path}"), ctx),
+            A::Reference(reference) => {
+                ws.chat.add_reference(&reference);
+                ws.focus_tab(Tab::Chat);
+            }
+            A::Attach(path) => {
+                ws.chat.attach_paths([path]);
+                ws.focus_tab(Tab::Chat);
+            }
+            A::Terminal(folder) => {
+                let request = chat::TerminalRequest {
+                    cwd: Some(folder),
+                    command: None,
+                    name: None,
+                    run: false,
+                    new: true,
+                };
+                self.open_terminal(w, request, ctx);
+            }
+        }
+    }
+
     fn new_terminal(&mut self, ctx: &egui::Context) {
         let w = self.active;
         let id = self.terminals.add(None, None, None);
@@ -1187,6 +1226,7 @@ impl eframe::App for App {
             terminals: &mut self.terminals,
             chat: &mut ws.chat,
             runs: &mut ws.runs,
+            files: &mut ws.files,
             engine: &self.engine,
             history: &mut self.history,
             images: &ws.images,
@@ -1253,6 +1293,9 @@ impl eframe::App for App {
             }
             for file in self.workspaces[w].chat.take_viewers() {
                 self.workspaces[w].open_text(file);
+            }
+            for action in self.workspaces[w].files.take_actions() {
+                self.file_action(w, action, ui.ctx());
             }
         }
         // Answers are model output, and a Markdown link can name any
@@ -1531,7 +1574,13 @@ mod tests {
             .collect();
         assert_eq!(
             stacks,
-            vec![vec![Tab::Chat], vec![Tab::Terminal(first), Tab::Preview]]
+            // In the dock's node order: the chat's node was split to put
+            // Files at its left.
+            vec![
+                vec![Tab::Terminal(first), Tab::Preview],
+                vec![Tab::Files],
+                vec![Tab::Chat]
+            ]
         );
     }
 }
