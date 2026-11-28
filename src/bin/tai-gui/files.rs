@@ -33,6 +33,8 @@ pub enum FileAction {
     Attach(PathBuf),
     /// A new terminal in this folder.
     Terminal(String),
+    /// A PDF or Office document, opened in the system's app (opener.rs).
+    OpenDocument(PathBuf),
 }
 
 type Slot = Arc<Mutex<Option<Result<Listing, String>>>>;
@@ -155,11 +157,20 @@ impl FilesPane {
             };
             if response.double_clicked() {
                 self.pending_show = None;
-                self.actions.push(if entry.is_dir {
-                    FileAction::Cd(full.clone())
-                } else {
-                    FileAction::Edit(self.relative(&full))
-                });
+                let document = crate::opener::is_document(Path::new(&full));
+                let pdf = full.to_lowercase().ends_with(".pdf");
+                // A document isn't edited as text (found on Linux: a
+                // double-click loaded a .docx's bytes into the editor): a
+                // PDF is shown, and an Office file was opened by the first
+                // click already.
+                match (entry.is_dir, document, pdf) {
+                    (true, _, _) => self.actions.push(FileAction::Cd(full.clone())),
+                    (false, true, true) => {
+                        self.actions.push(FileAction::Show(self.relative(&full)))
+                    }
+                    (false, true, false) => {}
+                    (false, false, _) => self.actions.push(FileAction::Edit(self.relative(&full))),
+                }
             } else if response.clicked() {
                 self.selected = Some(full.clone());
                 if entry.is_dir {
@@ -168,6 +179,13 @@ impl FilesPane {
                     } else {
                         self.open.insert(full.clone());
                     }
+                } else if crate::opener::is_document(Path::new(&full))
+                    && !full.to_lowercase().ends_with(".pdf")
+                {
+                    // ppxai's /show can't read Office files; a PDF goes
+                    // through /show to a tab of its own.
+                    self.actions
+                        .push(FileAction::OpenDocument(PathBuf::from(&full)));
                 } else {
                     let time = ui.input(|i| i.time);
                     self.pending_show = Some((self.relative(&full), time));

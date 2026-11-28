@@ -773,6 +773,114 @@ pub struct CommandOutcome {
     /// A `FileViewResult`'s file and text (`/show` of a text file), which
     /// an `open_viewer` side effect shows.
     pub file: Option<FileText>,
+    /// `/show` of Markdown, structured data or a table: the typed result
+    /// for a file, which a viewer tab shows. The same result types without
+    /// a file (`/sessions`, `/tools`, `/help`) stay in the chat.
+    pub view: Option<FileView>,
+}
+
+/// What `/show` read from a file, as ppxai parsed it
+/// (`commands/display.py`, `handle_show`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum FileView {
+    /// A `MarkdownResult` with its `filepath`.
+    Markdown { path: String, text: String },
+    /// A `TreeResult` of JSON, YAML, TOML or HCL; `source` is the file's
+    /// text, for the Source toggle.
+    Tree {
+        path: String,
+        root: TreeNode,
+        source: Option<String>,
+    },
+    /// A `TableResult` of CSV or TSV.
+    Table {
+        path: String,
+        columns: Vec<String>,
+        rows: Vec<Vec<String>>,
+        source: Option<String>,
+    },
+}
+
+/// A node of a `TreeResult`: `{label, children}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeNode {
+    pub label: String,
+    pub children: Vec<TreeNode>,
+}
+
+impl TreeNode {
+    fn parse(v: &Value) -> Self {
+        Self {
+            label: v["label"].as_str().unwrap_or_default().to_string(),
+            children: v["children"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(Self::parse)
+                .collect(),
+        }
+    }
+}
+
+impl FileView {
+    /// The viewer for a result, when it's `/show` of a file: its path is
+    /// in `filepath` (Markdown) or `metadata.filepath` (tree, table).
+    fn parse(r: &Value) -> Option<Self> {
+        let text = |v: &Value| v.as_str().filter(|s| !s.is_empty()).map(str::to_string);
+        let meta_path = || text(&r["metadata"]["filepath"]);
+        let source = text(&r["metadata"]["content"]);
+        match r["type"].as_str()? {
+            "MarkdownResult" => Some(Self::Markdown {
+                path: text(&r["filepath"])?,
+                text: r["content"].as_str().unwrap_or_default().to_string(),
+            }),
+            "TreeResult" => Some(Self::Tree {
+                path: meta_path()?,
+                root: TreeNode::parse(&r["root"]),
+                source,
+            }),
+            "TableResult" => {
+                let path = meta_path()?;
+                let columns: Vec<String> = r["columns"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|c| c.as_str().map_or_else(|| c.to_string(), str::to_string))
+                    .collect();
+                let rows = r["rows"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|row| {
+                        row.as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|c| match c {
+                                Value::String(s) => s.clone(),
+                                Value::Null => String::new(),
+                                other => other.to_string(),
+                            })
+                            .collect()
+                    })
+                    .collect();
+                Some(Self::Table {
+                    path,
+                    columns,
+                    rows,
+                    source,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub fn path(&self) -> &str {
+        match self {
+            Self::Markdown { path, .. } | Self::Tree { path, .. } | Self::Table { path, .. } => {
+                path
+            }
+        }
+    }
 }
 
 /// A file's text as ppxai read it.
@@ -801,6 +909,7 @@ impl CommandOutcome {
                 .flatten()
                 .filter_map(SideEffect::parse)
                 .collect(),
+            view: FileView::parse(&v["result"]),
             file: (v["result"]["type"] == "FileViewResult")
                 .then(|| {
                     let r = &v["result"];
@@ -1109,6 +1218,9 @@ pub enum SideEffect {
     },
     /// `refresh_command_roster`: `/reload` changed the commands.
     RefreshRoster,
+    /// `show_pdf`: `/show` of a PDF, which tai-gui opens in the system's
+    /// viewer (the owner's choice, 2026-11-28).
+    ShowPdf(String),
     /// `copy_to_clipboard`.
     Copy(String),
     /// `notify`: a message, an error when `error` is set.
@@ -1181,6 +1293,7 @@ impl SideEffect {
                 }
             }
             "refresh_command_roster" => Self::RefreshRoster,
+            "show_pdf" => Self::ShowPdf(string("filepath")?),
             // The checks of ppxai's parse_quick_pick: no command or no
             // usable item can't resume, so it's left out.
             "prompt_quick_pick" => {
