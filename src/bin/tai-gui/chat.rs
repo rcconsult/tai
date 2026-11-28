@@ -217,6 +217,13 @@ pub struct ChatPane {
     /// The text before the caret last asked about: a reply for other text
     /// is dropped, and the same text isn't asked twice.
     asked: Option<String>,
+    /// Up or Down chose a suggestion: only then does Enter take one rather
+    /// than send (found on Linux: after an argument's space ppxai offers
+    /// the folders again, and Enter could never send).
+    navigated: bool,
+    /// Where the list was drawn: a press on it takes the focus from the
+    /// box, and the list stays until the click ends.
+    list_rect: Option<egui::Rect>,
     /// The conversation's answer in flight.
     turn: Option<Turn>,
     /// Whether the conversation's tools are on; None until ppxai says.
@@ -923,6 +930,8 @@ impl ChatPane {
             shown_for: String::new(),
             pick: 0,
             asked: None,
+            navigated: false,
+            list_rect: None,
             turn: None,
             tools: None,
             vision: None,
@@ -1049,13 +1058,16 @@ impl ChatPane {
                 let input_id = egui::Id::new("chat-input-text");
                 let focused = ui.memory(|m| m.has_focus(input_id));
                 // ppxai's suggestions, while they answer the text before the
-                // caret: Up and Down choose, Tab or Enter take one, Escape
-                // hides them, as in the web app. Taken before Enter sends,
-                // Tab completes a command's name and Up recalls a prompt.
+                // caret: Up and Down choose, Tab takes one, and so does Enter
+                // once Up or Down chose; Escape hides them. Taken before Enter
+                // sends, Tab completes a command's name and Up recalls a
+                // prompt. The box's focus from the last frame counts: egui
+                // drops the focus on Escape before this runs (egui
+                // memory/mod.rs `begin_pass` at 0.36.2).
                 let caret = caret_index(ui.ctx(), input_id, &self.input);
                 let before: String = self.input.chars().take(caret).collect();
                 let listing = !self.completions.is_empty() && self.shown_for == before;
-                if focused && listing {
+                if self.input_focused && listing {
                     let n = self.completions.len();
                     let mut take = None;
                     ui.input_mut(|i| {
@@ -1064,11 +1076,13 @@ impl ChatPane {
                         };
                         if key(egui::Key::ArrowDown) {
                             self.pick = (self.pick + 1) % n;
+                            self.navigated = true;
                         }
                         if key(egui::Key::ArrowUp) {
                             self.pick = (self.pick + n - 1) % n;
+                            self.navigated = true;
                         }
-                        if key(egui::Key::Tab) || key(egui::Key::Enter) {
+                        if key(egui::Key::Tab) || (self.navigated && key(egui::Key::Enter)) {
                             take = Some(self.pick);
                         }
                         if key(egui::Key::Escape) {
@@ -1078,6 +1092,9 @@ impl ChatPane {
                     if let Some(n) = take {
                         self.take_completion(ui.ctx(), input_id, caret, n);
                     }
+                    // Whatever was taken, egui may have dropped the focus
+                    // on Escape; the box keeps it.
+                    ui.memory_mut(|m| m.request_focus(input_id));
                 }
                 // Enter sends; Shift+Enter falls through to the text box as
                 // a new line. Taken before the text box sees the key, and
@@ -1112,6 +1129,10 @@ impl ChatPane {
                 {
                     self.stop(ui.ctx());
                     ui.memory_mut(|m| m.request_focus(input_id));
+                } else if self.input_focused && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    // egui drops the focus on Escape; the box keeps it, so
+                    // the next keys don't go to a terminal.
+                    ui.memory_mut(|m| m.request_focus(input_id));
                 }
                 self.attachment_row(ui);
                 let events = ui.input(|i| i.events.clone());
@@ -1123,6 +1144,10 @@ impl ChatPane {
                 if focused && let Some(recalled) = self.recall(ui, input_id, history) {
                     self.input = recalled;
                     cursor_to_end(ui.ctx(), input_id, &self.input);
+                    // A recalled prompt lists nothing until it's edited, so
+                    // the next Up goes on through the history.
+                    self.asked = Some(self.input.clone());
+                    self.completions.clear();
                 }
                 let slash = self.input.starts_with('/');
                 let typed = ui.add(
@@ -1147,8 +1172,16 @@ impl ChatPane {
                     history.edited();
                 }
                 self.suggestions(ui, input_id);
-                if typed.has_focus() {
+                let on_list = self.list_rect.is_some_and(|rect| {
+                    ui.input(|i| {
+                        (i.pointer.any_down() || i.pointer.any_released())
+                            && i.pointer.interact_pos().is_some_and(|p| rect.contains(p))
+                    })
+                });
+                if typed.has_focus() || on_list {
                     self.completion_list(ui, input_id, client.as_ref());
+                } else {
+                    self.list_rect = None;
                 }
                 if send
                     && ready
@@ -1533,6 +1566,7 @@ impl ChatPane {
         let (input, at) = apply_completion(&self.input, caret, item);
         self.input = input;
         self.completions.clear();
+        self.navigated = false;
         set_caret(ctx, id, at);
     }
 
@@ -1559,10 +1593,11 @@ impl ChatPane {
             });
         }
         if self.completions.is_empty() || self.shown_for != before {
+            self.list_rect = None;
             return;
         }
         let mut clicked = None;
-        egui::ScrollArea::vertical()
+        let shown = egui::ScrollArea::vertical()
             .id_salt("chat-completions")
             .max_height(160.0)
             .show(ui, |ui| {
@@ -1577,6 +1612,7 @@ impl ChatPane {
                     });
                 }
             });
+        self.list_rect = Some(shown.inner_rect);
         if let Some(n) = clicked {
             self.take_completion(ui.ctx(), id, caret, n);
             ui.memory_mut(|m| m.request_focus(id));
@@ -2203,6 +2239,7 @@ impl ChatPane {
                         self.completions = items;
                         self.shown_for = before;
                         self.pick = 0;
+                        self.navigated = false;
                     }
                 }
                 Done::Completed(_, Err(why)) => tracing::warn!("chat: completion: {why}"),

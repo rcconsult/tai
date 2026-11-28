@@ -718,10 +718,19 @@ impl Completion {
             .into_iter()
             .flatten()
             .filter_map(|item| {
-                let text = item["text"].as_str()?.to_string();
+                let mut text = item["text"].as_str()?.to_string();
+                let description = item["description"].as_str().unwrap_or_default();
+                // A file's `text` is `@<name>` and its path is only in
+                // `description` (ppxai engine/completion.py,
+                // `_complete_at_query`), so a file below the folder would
+                // be referred to by its name alone. Its path, with forward
+                // slashes, which ppxai's @ pattern needs.
+                if item["kind"] == "file_ref" && !description.is_empty() {
+                    text = format!("@{}", description.replace('\\', "/"));
+                }
                 Some(Self {
                     display: item["display"].as_str().unwrap_or(&text).to_string(),
-                    description: item["description"].as_str().unwrap_or_default().to_string(),
+                    description: description.to_string(),
                     dir: item["kind"] == "dir",
                     replace_start: item["replace_start"].as_i64().unwrap_or(0),
                     text,
@@ -1813,8 +1822,10 @@ mod tests {
         let items = super::Completion::parse_list(&serde_json::json!({"items": [
             {"text": "@src/", "display": "src/", "kind": "dir", "replace_start": -3},
             {"text": "@git", "description": "git status", "kind": "context", "replace_start": -2},
+            {"text": "@b.rs", "display": "b.rs", "description": "src\\a\\b.rs", "kind": "file_ref"},
             {"display": "no text"}]}));
-        assert_eq!(items.len(), 2);
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[2].text, "@src/a/b.rs");
         assert!(items[0].dir);
         assert_eq!(items[0].display, "src/");
         assert_eq!(items[1].display, "@git");
