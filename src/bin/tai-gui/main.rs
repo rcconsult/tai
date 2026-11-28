@@ -204,7 +204,7 @@ impl TabViewer for Panes<'_> {
                 }
             },
             Tab::Chat => self.chat.ui(ui, self.engine, self.history),
-            Tab::Preview => self.runs.ui(ui),
+            Tab::Preview => self.runs.ui(ui, &mut self.chat.images),
             Tab::Files => self.files.ui(ui, self.chat.client(), self.chat.folder()),
             Tab::Image(i) => match self.images.get(*i) {
                 Some(path) => answer_images::show_file(ui, path),
