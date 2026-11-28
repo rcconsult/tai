@@ -746,13 +746,18 @@ impl App {
                                         i.key_pressed(egui::Key::Escape),
                                     )
                                 });
-                                // The Enter is the box's, not the terminal's
-                                // that takes the focus back this frame.
-                                if enter {
-                                    ui.input_mut(|i| {
-                                        i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
-                                    });
-                                }
+                                // The Enter or Escape is the box's, not the
+                                // terminal's that takes the focus back this
+                                // frame (an Escape there makes the shell
+                                // read the next key as Alt+key).
+                                ui.input_mut(|i| {
+                                    if enter {
+                                        i.consume_key(egui::Modifiers::NONE, egui::Key::Enter);
+                                    }
+                                    if escape {
+                                        i.consume_key(egui::Modifiers::NONE, egui::Key::Escape);
+                                    }
+                                });
                                 let name = rename.text.trim().to_string();
                                 renamed = Some((i, (!escape && !name.is_empty()).then_some(name)));
                             }
