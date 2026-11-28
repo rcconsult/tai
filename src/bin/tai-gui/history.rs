@@ -117,10 +117,16 @@ fn parse(text: &str) -> Vec<String> {
 }
 
 /// Written to a temporary file and renamed, so a crash never leaves half a
-/// history.
+/// history. Prompts can be private, so on Unix the folder is the user's
+/// alone (0700) and the file too (0600), whatever the umask; on Windows,
+/// `%APPDATA%` is already the user's own.
 fn save(path: &Path, entries: &[String]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+        builder.create(dir)?;
     }
     let mut text = String::new();
     for entry in entries {
@@ -128,7 +134,11 @@ fn save(path: &Path, entries: &[String]) -> std::io::Result<()> {
         text.push('\n');
     }
     let temporary = path.with_extension("jsonl.tmp");
-    std::fs::write(&temporary, text)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    std::io::Write::write_all(&mut options.open(&temporary)?, text.as_bytes())?;
     std::fs::rename(&temporary, path)
 }
 

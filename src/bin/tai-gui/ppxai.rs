@@ -46,7 +46,10 @@ use std::{
 
 use serde_json::Value;
 
-use crate::engine::{Link, random_hex};
+use crate::{
+    attach::{self, Attachment},
+    engine::{Link, random_hex},
+};
 
 /// How long a one-shot answer may take. Models can be slow; ppxai's own
 /// enrichment path has its own timeout and answers 504 past it.
@@ -362,10 +365,24 @@ impl Client {
     pub fn chat(
         &self,
         message: &str,
+        files: &[Attachment],
         stop: &AtomicBool,
         mut on: impl FnMut(ChatEvent),
     ) -> Result<(), String> {
-        let body = serde_json::json!({ "message": message });
+        let mut body = serde_json::json!({ "message": message });
+        // `files`: `FileAttachment`s (ppxai server/models.py), base64.
+        if !files.is_empty() {
+            body["files"] = files
+                .iter()
+                .map(|f| {
+                    serde_json::json!({
+                        "name": f.name,
+                        "media_type": f.media_type,
+                        "data": attach::base64(&f.bytes),
+                    })
+                })
+                .collect();
+        }
         let reader = match self.link.post_stream("/chat", &body)? {
             Ok(reader) => reader,
             Err((status, text)) => return Err(format!("{status}: {}", detail(&text))),
@@ -2351,6 +2368,7 @@ mod tests {
         let mut events = Vec::new();
         c.chat(
             "Remember the word kiwi. Reply with the single word: ok",
+            &[],
             &stop,
             |e| events.push(e),
         )
@@ -2363,6 +2381,7 @@ mod tests {
         let mut recalled = String::new();
         c.chat(
             "Which word did I ask you to remember? Reply with that word only.",
+            &[],
             &stop,
             |e| {
                 if let ChatEvent::End { text, .. } = e {
@@ -2382,6 +2401,7 @@ mod tests {
             let first = scope.spawn(|| {
                 c.chat(
                     "Write a 1500-word essay on the history of terminal emulators.",
+                    &[],
                     &stop,
                     |_| {},
                 )
@@ -2391,6 +2411,7 @@ mod tests {
             let mut next = Vec::new();
             let second = c.chat(
                 "Reply with the single word: ok",
+                &[],
                 &AtomicBool::new(false),
                 |e| next.push(e),
             );

@@ -51,6 +51,7 @@ use eframe::egui::{
 use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 
 use crate::{
+    attach::Attachment,
     discovery::{self, FontFile},
     engine::{Engine, State},
     fonts,
@@ -200,6 +201,10 @@ pub struct ChatPane {
     start_folder: Option<String>,
     entries: Vec<Entry>,
     input: String,
+    /// Files to send with the next message (`attach.rs`).
+    attachments: Vec<Attachment>,
+    /// How many images were pasted, for their names.
+    pasted: usize,
     /// The conversation's answer in flight.
     turn: Option<Turn>,
     /// Whether the conversation's tools are on; None until ppxai says.
@@ -871,6 +876,8 @@ impl ChatPane {
             client: None,
             entries: Vec::new(),
             input: String::new(),
+            attachments: Vec::new(),
+            pasted: 0,
             turn: None,
             tools: None,
             folder: None,
@@ -1016,6 +1023,10 @@ impl ChatPane {
                 {
                     self.stop(ui.ctx());
                     ui.memory_mut(|m| m.request_focus(input_id));
+                }
+                self.attachment_row(ui);
+                if focused && pasted_without_text(ui) {
+                    self.paste_image();
                 }
                 // Up on the box's first line recalls the prompt before,
                 // Down on its last line the one after, as in Claude Code.
@@ -1325,6 +1336,60 @@ impl ChatPane {
 
     /// Send the input where it goes: a message to the conversation, or a
     /// slash command where ppxai's roster routes it.
+    /// Attach files dropped on the window or picked; a file that can't be
+    /// attached gets a line saying why.
+    pub fn attach_paths(&mut self, paths: impl IntoIterator<Item = std::path::PathBuf>) {
+        for path in paths {
+            match Attachment::read(&path) {
+                Ok(file) => self.attachments.push(file),
+                Err(why) => self
+                    .entries
+                    .push(Entry::Error(format!("Not attached: {why}"))),
+            }
+        }
+    }
+
+    /// The clipboard's image, attached as a PNG, when a paste brought no
+    /// text.
+    fn paste_image(&mut self) {
+        let image = arboard::Clipboard::new().and_then(|mut c| c.get_image());
+        let Ok(image) = image else {
+            return;
+        };
+        self.pasted += 1;
+        match Attachment::png(self.pasted, image.width, image.height, &image.bytes) {
+            Ok(file) => self.attachments.push(file),
+            Err(why) => self
+                .entries
+                .push(Entry::Error(format!("Not attached: {why}"))),
+        }
+    }
+
+    /// The files waiting to be sent, each with a × to drop it, and the
+    /// paperclip.
+    fn attachment_row(&mut self, ui: &mut egui::Ui) {
+        if self.attachments.is_empty() {
+            return;
+        }
+        let mut dropped = None;
+        ui.horizontal_wrapped(|ui| {
+            for (n, file) in self.attachments.iter().enumerate() {
+                let kind = if file.is_image() { "🖼" } else { "📄" };
+                ui.label(format!("{kind} {} · {}", file.name, file.size()));
+                if ui
+                    .small_button("×")
+                    .on_hover_text("Don't send it")
+                    .clicked()
+                {
+                    dropped = Some(n);
+                }
+            }
+        });
+        if let Some(n) = dropped {
+            self.attachments.remove(n);
+        }
+    }
+
     /// Up with the caret on the box's first line, or Down on its last,
     /// without modifiers: the prompt the history gives, if any. The key is
     /// taken then, so the caret doesn't move too.
@@ -1368,7 +1433,8 @@ impl ChatPane {
     fn submit(&mut self, input: String, client: Client, ctx: &egui::Context) {
         self.prompt_depth = 0;
         let Some((name, args)) = command(&input) else {
-            return self.chat(input, client, ctx);
+            let files = std::mem::take(&mut self.attachments);
+            return self.chat(input, files, client, ctx);
         };
         let Some(roster) = &self.roster else {
             self.entries.push(Entry::Prompt(redact(None, &input)));
@@ -1382,7 +1448,7 @@ impl ChatPane {
         let action = spec.as_ref().and_then(|s| s.client_action.as_deref());
         match spec.as_ref() {
             Some(_) if action.is_some_and(|a| STREAM_ACTIONS.contains(&a)) => {
-                self.chat(input, client, ctx)
+                self.chat(input, Vec::new(), client, ctx)
             }
             Some(spec) if spec.client_dispatch => {
                 self.entries.push(Entry::Prompt(echo));
@@ -1672,15 +1738,38 @@ impl ChatPane {
         }
     }
 
-    fn chat(&mut self, message: String, client: Client, ctx: &egui::Context) {
+    fn chat(
+        &mut self,
+        message: String,
+        files: Vec<Attachment>,
+        client: Client,
+        ctx: &egui::Context,
+    ) {
         self.entries.push(Entry::Prompt(message.clone()));
+        if !files.is_empty() {
+            let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+            self.entries
+                .push(Entry::Note(format!("Attached {}", names.join(", "))));
+            // ppxai injects @file references only into a plain-text
+            // message; with attachments it leaves the message as it is
+            // (engine/client.py, `chat`).
+            if message
+                .split_whitespace()
+                .any(|w| w.len() > 1 && w.starts_with('@'))
+            {
+                self.entries.push(Entry::Note(
+                    "ppxai doesn't read @ references in a message with attachments; attach those files too, or send them in a message of their own"
+                        .into(),
+                ));
+            }
+        }
         let live = Arc::new(Mutex::new(Live::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let (filled, stopped, repaint) = (Arc::clone(&live), Arc::clone(&stop), ctx.clone());
         let spawned = std::thread::Builder::new()
             .name("chat".into())
             .spawn(move || {
-                let result = client.chat(&message, &stopped, |event| {
+                let result = client.chat(&message, &files, &stopped, |event| {
                     if let Ok(mut live) = filled.lock() {
                         live.apply(event);
                     }
@@ -2748,6 +2837,31 @@ fn complete(input: &str, roster: &ppxai::Roster) -> Option<String> {
         format!("{done}{}", &first[..common])
     };
     (completed.len() > done.len() + prefix.len()).then_some(completed)
+}
+
+/// A paste whose clipboard held no text: egui-winit takes the paste key's
+/// press and sends `Event::Paste` only with text (egui-winit lib.rs
+/// `on_keyboard_input` at 0.36.2), so an image paste shows only as the
+/// key's release, with no paste this frame. The keys are egui-winit's
+/// `is_paste_command`: Cmd/Ctrl+V, Shift+Insert on Windows, and Paste.
+fn pasted_without_text(ui: &egui::Ui) -> bool {
+    ui.input(|i| {
+        let pasted_text = i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)));
+        !pasted_text
+            && i.events.iter().any(|e| match e {
+                egui::Event::Key {
+                    key,
+                    pressed: false,
+                    modifiers,
+                    ..
+                } => {
+                    (modifiers.command && *key == egui::Key::V)
+                        || (cfg!(windows) && modifiers.shift && *key == egui::Key::Insert)
+                        || *key == egui::Key::Paste
+                }
+                _ => false,
+            })
+    })
 }
 
 #[cfg(test)]

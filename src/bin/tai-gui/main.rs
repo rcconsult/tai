@@ -62,6 +62,7 @@ mod term;
 
 mod aliases;
 mod answer_images;
+mod attach;
 mod chat;
 mod editor;
 mod engine;
@@ -1075,6 +1076,35 @@ impl eframe::App for App {
             if terminal.pump() {
                 ui.ctx().request_repaint();
             }
+        }
+        // Files dropped on the window are attached to the shown
+        // workspace's chat, which comes to the front (attach.rs).
+        let dropped: Vec<std::path::PathBuf> = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .collect()
+        });
+        if !dropped.is_empty() {
+            let ws = &mut self.workspaces[self.active];
+            ws.chat.attach_paths(dropped);
+            ws.focus_tab(Tab::Chat);
+        }
+        if ui.input(|i| !i.raw.hovered_files.is_empty()) {
+            let screen = ui.ctx().content_rect();
+            let painter = ui.ctx().layer_painter(egui::LayerId::new(
+                egui::Order::Foreground,
+                egui::Id::new("drop-to-attach"),
+            ));
+            painter.rect_filled(screen, 0.0, egui::Color32::from_black_alpha(160));
+            painter.text(
+                screen.center(),
+                egui::Align2::CENTER_CENTER,
+                "Drop to attach to the chat",
+                egui::FontId::proportional(22.0),
+                egui::Color32::WHITE,
+            );
         }
         // Workspace keys, taken before any pane sees them (ADR 0016).
         let macos = cfg!(target_os = "macos");
