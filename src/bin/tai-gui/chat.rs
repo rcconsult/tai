@@ -205,6 +205,8 @@ pub struct ChatPane {
     attachments: Vec<Attachment>,
     /// How many images were pasted, for their names.
     pasted: usize,
+    /// Spots a paste that brought no text (`PasteWatch`).
+    paste_watch: PasteWatch,
     /// The conversation's answer in flight.
     turn: Option<Turn>,
     /// Whether the conversation's tools are on; None until ppxai says.
@@ -880,6 +882,7 @@ impl ChatPane {
             input: String::new(),
             attachments: Vec::new(),
             pasted: 0,
+            paste_watch: PasteWatch::default(),
             turn: None,
             tools: None,
             folder: None,
@@ -1027,7 +1030,8 @@ impl ChatPane {
                     ui.memory_mut(|m| m.request_focus(input_id));
                 }
                 self.attachment_row(ui);
-                if focused && pasted_without_text(ui) {
+                let events = ui.input(|i| i.events.clone());
+                if self.paste_watch.image_paste(&events) && focused {
                     self.paste_image();
                 }
                 // Up on the box's first line recalls the prompt before,
@@ -2858,29 +2862,49 @@ fn complete(input: &str, roster: &ppxai::Roster) -> Option<String> {
     (completed.len() > done.len() + prefix.len()).then_some(completed)
 }
 
-/// A paste whose clipboard held no text: egui-winit takes the paste key's
-/// press and sends `Event::Paste` only with text (egui-winit lib.rs
-/// `on_keyboard_input` at 0.36.2), so an image paste shows only as the
-/// key's release, with no paste this frame. The keys are egui-winit's
-/// `is_paste_command`: Cmd/Ctrl+V, Shift+Insert on Windows, and Paste.
-fn pasted_without_text(ui: &egui::Ui) -> bool {
-    ui.input(|i| {
-        let pasted_text = i.events.iter().any(|e| matches!(e, egui::Event::Paste(_)));
-        !pasted_text
-            && i.events.iter().any(|e| match e {
-                egui::Event::Key {
-                    key,
-                    pressed: false,
-                    modifiers,
-                    ..
-                } => {
-                    (modifiers.command && *key == egui::Key::V)
-                        || (cfg!(windows) && modifiers.shift && *key == egui::Key::Insert)
-                        || *key == egui::Key::Paste
+/// The keys egui-winit treats as paste (`is_paste_command`): Cmd/Ctrl+V,
+/// Shift+Insert on Windows, and Paste.
+const PASTE_KEYS: [egui::Key; 3] = [egui::Key::V, egui::Key::Insert, egui::Key::Paste];
+
+/// Spots a paste whose clipboard held no text. egui-winit takes a paste
+/// key's press and sends `Event::Paste` only with text (egui-winit lib.rs
+/// `on_keyboard_input` at 0.36.2), but lets the key's release through. So
+/// a paste key released without its press having arrived was a paste, and
+/// one with no `Event::Paste` since brought no text: an image, perhaps.
+/// The release's own modifiers can't tell, since Ctrl may come up first
+/// (found on Linux).
+#[derive(Default)]
+struct PasteWatch {
+    /// Paste keys whose press arrived, so plain typing.
+    pressed: Vec<egui::Key>,
+    /// Text was pasted since the last paste key came up.
+    text: bool,
+}
+
+impl PasteWatch {
+    /// Follow this frame's events; true when a paste brought no text.
+    fn image_paste(&mut self, events: &[egui::Event]) -> bool {
+        let mut image = false;
+        for event in events {
+            match event {
+                egui::Event::Paste(_) => self.text = true,
+                egui::Event::Key { key, pressed, .. } if PASTE_KEYS.contains(key) => {
+                    if *pressed {
+                        if !self.pressed.contains(key) {
+                            self.pressed.push(*key);
+                        }
+                    } else {
+                        let taken = !self.pressed.contains(key);
+                        self.pressed.retain(|k| k != key);
+                        image |= taken && !self.text;
+                        self.text = false;
+                    }
                 }
-                _ => false,
-            })
-    })
+                _ => {}
+            }
+        }
+        image
+    }
 }
 
 #[cfg(test)]
@@ -2892,6 +2916,7 @@ mod tests {
     };
     use crate::grammar::ListFlags;
     use crate::ppxai::{ChatEvent, CommandSpec, Source, ToolKind, ToolStep};
+    use eframe::egui;
 
     fn run(id: &str, parent: Option<&str>, session: Option<&str>) -> crate::ppxai::Run {
         crate::ppxai::Run::parse(&serde_json::json!({
@@ -3178,6 +3203,37 @@ mod tests {
         assert_eq!(c("/tools enable x"), None);
         assert_eq!(c("/nope a"), None);
         assert_eq!(c("plain"), None);
+    }
+
+    fn key(key: egui::Key, pressed: bool, modifiers: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    /// A paste key released without its press is a paste; it brought no
+    /// text unless `Event::Paste` came, whether Ctrl came up first or not.
+    #[test]
+    fn a_paste_without_text_is_spotted_whatever_comes_up_first() {
+        use egui::{Key, Modifiers};
+        let mut watch = super::PasteWatch::default();
+        // Ctrl+V, V up first: the release has Ctrl.
+        assert!(watch.image_paste(&[key(Key::V, false, Modifiers::CTRL)]));
+        // Ctrl up first: the release has no modifiers.
+        assert!(watch.image_paste(&[key(Key::V, false, Modifiers::NONE)]));
+        // Text was pasted: not an image, even in a later frame.
+        assert!(!watch.image_paste(&[egui::Event::Paste("t".into())]));
+        assert!(!watch.image_paste(&[key(Key::V, false, Modifiers::NONE)]));
+        // Typing v: its press arrives.
+        assert!(!watch.image_paste(&[
+            key(Key::V, true, Modifiers::NONE),
+            egui::Event::Text("v".into()),
+        ]));
+        assert!(!watch.image_paste(&[key(Key::V, false, Modifiers::NONE)]));
     }
 
     #[test]
