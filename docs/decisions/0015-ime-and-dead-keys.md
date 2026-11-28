@@ -352,9 +352,20 @@ decisions above.
   the same, so the rule is: nothing requests focus for a pane that has
   it. (Not winit #4777: re-sending the cursor area was ruled out.)
 - **The candidate window on X11** opens at the bottom-left of the
-  window in both apps with IBus: with on-the-spot preedit callbacks,
-  ibus-x11 seems to ignore the spot location; xterm, over-the-spot, gets
-  it at the cursor. Open.
+  window in both apps with IBus. Kept as it is (owner, 2026-11-28). The
+  cause is libX11, not IBus: its IC attribute table
+  (`modules/im/ximcp/imRm.c`, libX11 1.7.5) doesn't carry
+  `XNSpotLocation` in the on-the-spot style (`preedit_callback_mode` is
+  0), so `XSetICValues` rejects it and IBus 1.5.26, with no spot,
+  places the window at the client window's bottom-left
+  (`client/x11/main.c`, `_xim_set_cursor_location`). The over-the-spot
+  style (xterm's) carries the spot, with a font set, but then IBus draws
+  the preedit in its own panel instead of at the cursor. Getting both
+  needs IBus's own interface (D-Bus), which is what Ghostty does by
+  using GTK's input method context (`GtkIMMulticontext`,
+  `setCursorLocation`; `src/apprt/gtk/class/surface.zig` at 108cacb1);
+  there is no XIM recipe for it. Revisit if CJK users on X11 need the
+  candidates at the cursor.
 - **tai-gui on macOS: the emoji picker and dictation** don't reach the
   pane: winit 0.30.13 `insertText` commits only while there is marked
   text, and tai-gui has no Edit menu for the picker's shortcut. tai
@@ -366,8 +377,11 @@ decisions above.
   text-input-v3 method): winit composes from xkbcommon itself and egui
   reports a dead key as a plain key, so under the Kitty protocol it
   still leaks in tai-gui, as on main.
-- **tai has no focus-lost signal** from miniquad on every platform, so
-  a composition left open when tai loses the focus ends at the next key.
+- **tai's focus-lost signal**: miniquad had none on every platform, so
+  a composition outlived the focus; miniquad patch 9
+  (`window_focus_event`) adds it on Windows, macOS and X11, and tai now
+  ends the composition and forgets held keys on focus loss (merged
+  `042c67d`).
 - **tai sets `LC_CTYPE` on X11** (part 4), as winit does for tai-gui;
   XIM can't commit without it (`src/locale.rs`).
 - **Windows (part 6)** is checked for dead keys and plain keys only: the
