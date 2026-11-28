@@ -498,10 +498,16 @@ impl TerminalPane {
         // a focused clickable widget as a click (context.rs,
         // FAKE_PRIMARY_CLICKED), so typing them asked again every time.
         let want_focus = std::mem::take(&mut self.want_focus);
-        if !under_dialog
-            && !response.has_focus()
-            && (want_focus || response.clicked() || !ui.ctx().memory(|m| m.focused().is_some()))
+        let unfocused = !ui.ctx().memory(|m| m.focused().is_some());
+        // Taken only because nothing held the keyboard: this frame's keys
+        // were meant for whatever held it. egui drops a text box's focus on
+        // Escape before the frame is drawn (memory/mod.rs, `begin_pass`, at
+        // 0.36.2), so the chat box's Escape reached the shell, and zsh's
+        // sudo plugin put sudo before the line (found on macOS).
+        let mut taken_by_default = false;
+        if !under_dialog && !response.has_focus() && (want_focus || response.clicked() || unfocused)
         {
+            taken_by_default = !want_focus && !response.clicked();
             response.request_focus();
         }
         // Keep Tab, arrows and Escape for the shell instead of egui's focus
@@ -578,7 +584,7 @@ impl TerminalPane {
             self.keys.focus_lost();
         }
         self.had_focus = focused;
-        if focused {
+        if focused && !taken_by_default {
             let (events, held) = ui.input(|i| (i.events.clone(), i.modifiers));
             for event in &events {
                 if let Err(e) = self.handle_event(event, held) {
