@@ -86,6 +86,9 @@ pub fn initialize(app: &NSApplication) {
     // (Ctrl+Cmd+Space) and dictation, as in any Mac app. It has no items
     // of its own, so no key equivalent takes a key from the app.
     let edit_menu_item = NSMenuItem::new(mtm);
+    // AppKit finds the Edit menu by the menu-bar item's title, not the
+    // submenu's: without it the menu stayed empty (macOS session).
+    unsafe { edit_menu_item.setTitle(ns_string!("Edit")) };
     let edit_menu = unsafe { NSMenu::initWithTitle(mtm.alloc(), ns_string!("Edit")) };
     edit_menu_item.setSubmenu(Some(&edit_menu));
     menubar.addItem(&edit_menu_item);
