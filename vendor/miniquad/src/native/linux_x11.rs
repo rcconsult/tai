@@ -91,6 +91,8 @@ impl X11Display {
                     return;
                 }
                 let key = keycodes::translate_key(&mut self.libx11, self.display, keycode);
+                // tai patch 10.
+                let key = keycodes::keypad_by_state(&mut self.libx11, &mut event.xkey, key);
                 let repeat = self.repeated_keycodes[(keycode & 0xff) as usize];
                 self.repeated_keycodes[(keycode & 0xff) as usize] = true;
                 let mods = keycodes::translate_mod(event.xkey.state as libc::c_int);
@@ -126,6 +128,8 @@ impl X11Display {
             3 => {
                 let keycode = event.xkey.keycode;
                 let key = keycodes::translate_key(&mut self.libx11, self.display, keycode as _);
+                // tai patch 10.
+                let key = keycodes::keypad_by_state(&mut self.libx11, &mut event.xkey, key);
                 self.repeated_keycodes[(keycode & 0xff) as usize] = false;
                 let mods = keycodes::translate_mod(event.xkey.state as libc::c_int);
                 event_handler.key_up_event(key, mods);

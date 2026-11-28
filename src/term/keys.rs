@@ -159,21 +159,17 @@ impl Keys {
             k.mods
         };
 
-        // A Ctrl chord's own character as text ('[' for Ctrl+[ on X11)
-        // makes the encoder send CSI u. Not with Alt as well, which is
-        // AltGr on Windows and has real text. Only for keys with a C0 form:
-        // Ctrl+; and the like keep their text, or they would send nothing.
+        // A Ctrl chord carries no text, as in tai-gui: egui-winit sends
+        // none with Ctrl, and macOS's text system gives none either (tai's
+        // vendored miniquad, patch 5). X11 and macOS used to give tai the
+        // key's own character ('.' for Ctrl+., ')' for Ctrl+Shift+0), which
+        // made the encoder send CSI u in the legacy encoding where tai-gui
+        // sent nothing. The encoder derives what a Ctrl chord sends from
+        // the key; Ctrl+[ gets its ESC below. Not with Alt as well, which
+        // is AltGr on Windows and has real text.
         let ctrl_only =
             mods.contains(key::Mods::CTRL) && !mods.intersects(key::Mods::ALT | key::Mods::SUPER);
-        let own_char = |t: &str| {
-            let mut chars = t.chars();
-            chars.next().is_some_and(|c| c.eq_ignore_ascii_case(&k.ucp)) && chars.next().is_none()
-        };
-        let text = if ctrl_only && c0_control(k.ucp).is_some() && k.text.is_some_and(own_char) {
-            None
-        } else {
-            k.text
-        };
+        let text = if ctrl_only { None } else { k.text };
 
         // Modifiers the platform's text already accounts for: Shift, for a
         // printable key ('a' to 'A'); nothing for the others.
@@ -303,6 +299,37 @@ mod tests {
         queued.extend_from_slice(b"1234567");
         keys.encode(&terminal, k, &mut queued).unwrap();
         assert_eq!(&queued[7..], &alone[..]);
+    }
+
+    /// A Ctrl chord's text, which X11 and macOS give tai, doesn't reach
+    /// the program: legacy Ctrl+. and Ctrl+Shift+0 send nothing, as in
+    /// tai-gui, and Ctrl+[ is still ESC.
+    #[test]
+    fn a_ctrl_chord_carries_no_text() {
+        let terminal = Terminal::new(80, 24).unwrap();
+        let mut keys = Keys::new().unwrap();
+        let ctrl = key::Mods::CTRL;
+        let mut out = Vec::new();
+        keys.encode(
+            &terminal,
+            press(Key::Period, '.', ctrl, Some(".")),
+            &mut out,
+        )
+        .unwrap();
+        keys.encode(
+            &terminal,
+            press(Key::Digit0, '0', ctrl | key::Mods::SHIFT, Some(")")),
+            &mut out,
+        )
+        .unwrap();
+        assert!(out.is_empty(), "{out:?}");
+        keys.encode(
+            &terminal,
+            press(Key::BracketLeft, '[', ctrl, Some("[")),
+            &mut out,
+        )
+        .unwrap();
+        assert_eq!(out, b"\x1b");
     }
 
     /// Releases send nothing in the legacy encoding, and only with the
