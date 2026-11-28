@@ -209,6 +209,14 @@ pub struct ChatPane {
     pasted: usize,
     /// Spots a paste that brought no text (`PasteWatch`).
     paste_watch: PasteWatch,
+    /// ppxai's suggestions (`POST /complete`) for `shown_for`, the text
+    /// before the caret they answer; `pick` is the one Tab or Enter takes.
+    completions: Vec<ppxai::Completion>,
+    shown_for: String,
+    pick: usize,
+    /// The text before the caret last asked about: a reply for other text
+    /// is dropped, and the same text isn't asked twice.
+    asked: Option<String>,
     /// The conversation's answer in flight.
     turn: Option<Turn>,
     /// Whether the conversation's tools are on; None until ppxai says.
@@ -471,6 +479,8 @@ enum Done {
     Picked(Vec<std::path::PathBuf>),
     /// The slot's state when the chat starts, `GET /state`.
     State(Result<ppxai::StateSync, String>),
+    /// Suggestions for the text before the caret that was asked about.
+    Completed(String, Result<Vec<ppxai::Completion>, String>),
 }
 
 /// How often a chat's engine slot is called while its workspace exists, so
@@ -909,6 +919,10 @@ impl ChatPane {
             attachments: Vec::new(),
             pasted: 0,
             paste_watch: PasteWatch::default(),
+            completions: Vec::new(),
+            shown_for: String::new(),
+            pick: 0,
+            asked: None,
             turn: None,
             tools: None,
             vision: None,
@@ -1034,6 +1048,37 @@ impl ChatPane {
                 }
                 let input_id = egui::Id::new("chat-input-text");
                 let focused = ui.memory(|m| m.has_focus(input_id));
+                // ppxai's suggestions, while they answer the text before the
+                // caret: Up and Down choose, Tab or Enter take one, Escape
+                // hides them, as in the web app. Taken before Enter sends,
+                // Tab completes a command's name and Up recalls a prompt.
+                let caret = caret_index(ui.ctx(), input_id, &self.input);
+                let before: String = self.input.chars().take(caret).collect();
+                let listing = !self.completions.is_empty() && self.shown_for == before;
+                if focused && listing {
+                    let n = self.completions.len();
+                    let mut take = None;
+                    ui.input_mut(|i| {
+                        let mut key = |k| {
+                            i.modifiers.is_none() && i.consume_key(egui::Modifiers::NONE, k)
+                        };
+                        if key(egui::Key::ArrowDown) {
+                            self.pick = (self.pick + 1) % n;
+                        }
+                        if key(egui::Key::ArrowUp) {
+                            self.pick = (self.pick + n - 1) % n;
+                        }
+                        if key(egui::Key::Tab) || key(egui::Key::Enter) {
+                            take = Some(self.pick);
+                        }
+                        if key(egui::Key::Escape) {
+                            self.completions.clear();
+                        }
+                    });
+                    if let Some(n) = take {
+                        self.take_completion(ui.ctx(), input_id, caret, n);
+                    }
+                }
                 // Enter sends; Shift+Enter falls through to the text box as
                 // a new line. Taken before the text box sees the key, and
                 // only without Shift: consume_key ignores an extra Shift
@@ -1085,7 +1130,7 @@ impl ChatPane {
                         .id(input_id)
                         // Keeps Tab for completion; it's taken above, so
                         // no tab character is inserted.
-                        .lock_focus(slash)
+                        .lock_focus(slash || listing)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
                         .hint_text(if client.is_none() {
@@ -1102,6 +1147,9 @@ impl ChatPane {
                     history.edited();
                 }
                 self.suggestions(ui, input_id);
+                if typed.has_focus() {
+                    self.completion_list(ui, input_id, client.as_ref());
+                }
                 if send
                     && ready
                     && !self.input.trim().is_empty()
@@ -1473,6 +1521,65 @@ impl ChatPane {
                 let picked = pollster::block_on(dialog.pick_files()).unwrap_or_default();
                 Done::Picked(picked.iter().map(|f| f.path().to_path_buf()).collect())
             });
+        }
+    }
+
+    /// Put suggestion `n` in place of what was typed before `caret`. A
+    /// folder leaves the list to ask again for its contents.
+    fn take_completion(&mut self, ctx: &egui::Context, id: egui::Id, caret: usize, n: usize) {
+        let Some(item) = self.completions.get(n) else {
+            return;
+        };
+        let (input, at) = apply_completion(&self.input, caret, item);
+        self.input = input;
+        self.completions.clear();
+        set_caret(ctx, id, at);
+    }
+
+    /// Ask ppxai for suggestions when the text before the caret is an `@`
+    /// reference or a slash command's arguments, and show them; a click
+    /// takes one. Text carrying a secret is never sent, as in the web app
+    /// (`app.js`, `handleInputChange`).
+    fn completion_list(&mut self, ui: &mut egui::Ui, id: egui::Id, client: Option<&Client>) {
+        let caret = caret_index(ui.ctx(), id, &self.input);
+        let before: String = self.input.chars().take(caret).collect();
+        if !asks_ppxai(&before) || !self.recallable(&before) {
+            self.asked = None;
+            self.completions.clear();
+            return;
+        }
+        if self.asked.as_ref() != Some(&before)
+            && let Some(client) = client
+        {
+            self.asked = Some(before.clone());
+            let (asked, text) = (client.clone(), before.clone());
+            self.job(ui.ctx(), "chat-complete", move || {
+                let items = asked.complete(&text);
+                Done::Completed(text, items)
+            });
+        }
+        if self.completions.is_empty() || self.shown_for != before {
+            return;
+        }
+        let mut clicked = None;
+        egui::ScrollArea::vertical()
+            .id_salt("chat-completions")
+            .max_height(160.0)
+            .show(ui, |ui| {
+                for (n, item) in self.completions.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui.selectable_label(n == self.pick, &item.display).clicked() {
+                            clicked = Some(n);
+                        }
+                        if !item.description.is_empty() {
+                            ui.weak(&item.description);
+                        }
+                    });
+                }
+            });
+        if let Some(n) = clicked {
+            self.take_completion(ui.ctx(), id, caret, n);
+            ui.memory_mut(|m| m.request_focus(id));
         }
     }
 
@@ -2091,6 +2198,14 @@ impl ChatPane {
                 // load its models over the providers' load.
                 Done::State(Ok(state)) => self.vision = state.vision.or(self.vision),
                 Done::State(Err(why)) => tracing::warn!("chat: state: {why}"),
+                Done::Completed(before, Ok(items)) => {
+                    if self.asked.as_ref() == Some(&before) {
+                        self.completions = items;
+                        self.shown_for = before;
+                        self.pick = 0;
+                    }
+                }
+                Done::Completed(_, Err(why)) => tracing::warn!("chat: completion: {why}"),
                 Done::KeptAlive(Err(why)) => tracing::warn!("chat: keeping the slot alive: {why}"),
                 Done::Roster(Err(why)) => {
                     tracing::warn!("chat: commands: {why}");
@@ -2883,6 +2998,55 @@ pub fn is_web_link(url: &str) -> bool {
 }
 
 /// Put the text box's cursor after its text.
+/// Where the caret is in the text box, in characters; the end when the
+/// box has no state or a selection.
+fn caret_index(ctx: &egui::Context, id: egui::Id, text: &str) -> usize {
+    egui::TextEdit::load_state(ctx, id)
+        .and_then(|s| s.cursor.char_range())
+        .filter(|r| r.primary == r.secondary)
+        .map_or(text.chars().count(), |r| r.primary.index.into())
+}
+
+/// Put the text box's caret at character `index`.
+fn set_caret(ctx: &egui::Context, id: egui::Id, index: usize) {
+    if let Some(mut state) = egui::TextEdit::load_state(ctx, id) {
+        let at = egui::text::CCursor::new(index);
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(at)));
+        state.store(ctx, id);
+    }
+}
+
+/// Whether ppxai's completion has something for the text before the
+/// caret: an `@` reference being typed (the web app's `@[\w.\-/]*$`), or a
+/// slash command's arguments on its first line.
+fn asks_ppxai(before: &str) -> bool {
+    let reference = before.rfind('@').is_some_and(|at| {
+        before[at + 1..]
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-' | '/'))
+    });
+    let arguments = before.starts_with('/') && before.contains(' ') && !before.contains('\n');
+    reference || arguments
+}
+
+/// `input` with `item` in place of what was typed before `caret`, and
+/// where the caret goes: after it, and after a space unless it's a folder.
+fn apply_completion(input: &str, caret: usize, item: &ppxai::Completion) -> (String, usize) {
+    let chars: Vec<char> = input.chars().collect();
+    let caret = caret.min(chars.len());
+    let start = (caret as i64 + item.replace_start).clamp(0, caret as i64) as usize;
+    let mut out: String = chars[..start].iter().collect();
+    out.push_str(&item.text);
+    if !item.dir {
+        out.push(' ');
+    }
+    let at = out.chars().count();
+    out.extend(&chars[caret..]);
+    (out, at)
+}
+
 fn cursor_to_end(ctx: &egui::Context, id: egui::Id, text: &str) {
     if let Some(mut state) = egui::TextEdit::load_state(ctx, id) {
         let end = egui::text::CCursor::new(text.chars().count());
@@ -3297,6 +3461,29 @@ mod tests {
             repeat: false,
             modifiers,
         }
+    }
+
+    /// What's typed before the caret is replaced; a folder gets no space,
+    /// so its path can go on.
+    #[test]
+    fn a_completion_replaces_what_was_typed() {
+        let item = |text: &str, dir, replace_start| crate::ppxai::Completion {
+            text: text.into(),
+            display: text.into(),
+            description: String::new(),
+            dir,
+            replace_start,
+        };
+        let (out, at) = super::apply_completion("see @sr and", 7, &item("@src/", true, -3));
+        assert_eq!(out, "see @src/ and");
+        assert_eq!(at, 9);
+        let (out, at) = super::apply_completion("/show RE", 8, &item("README.md", false, -2));
+        assert_eq!(out, "/show README.md ");
+        assert_eq!(at, 16);
+        assert!(super::asks_ppxai("look at @src/ma"));
+        assert!(super::asks_ppxai("/show "));
+        assert!(!super::asks_ppxai("mail a@b.c then"));
+        assert!(!super::asks_ppxai("/show"));
     }
 
     /// A paste key released without its press is a paste; it brought no
