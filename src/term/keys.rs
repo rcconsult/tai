@@ -75,7 +75,6 @@ impl Keys {
 
     /// The terminal lost the focus: a composition can't go on, and keys
     /// held now are released where tai doesn't see it.
-    #[allow(dead_code)]
     pub fn focus_lost(&mut self) {
         self.preedit = None;
         self.down.clear();

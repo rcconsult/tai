@@ -462,12 +462,16 @@ pub fn define_cocoa_window_delegate() -> *const Class {
         let payload = get_window_payload(this);
         if let Some(event_handler) = payload.context() {
             event_handler.window_restored_event();
+            // tai patch 9.
+            event_handler.window_focus_event(true);
         }
     }
     extern "C" fn window_did_resign_key(this: &Object, _: Sel, _: ObjcId) {
         let payload = get_window_payload(this);
         if let Some(event_handler) = payload.context() {
             event_handler.window_minimized_event();
+            // tai patch 9.
+            event_handler.window_focus_event(false);
         }
     }
 

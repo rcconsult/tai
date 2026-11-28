@@ -191,12 +191,16 @@ impl X11Display {
                     input.focus(true);
                 }
                 event_handler.window_restored_event();
+                // tai patch 9.
+                event_handler.window_focus_event(true);
             }
             10 => {
                 if let Some(input) = self.xim.as_mut() {
                     input.focus(false);
                 }
                 event_handler.window_minimized_event();
+                // tai patch 9.
+                event_handler.window_focus_event(false);
             }
             22 => {
                 let mut d = crate::native_display().try_lock().unwrap();

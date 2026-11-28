@@ -244,4 +244,10 @@ pub trait EventHandler {
     /// input, sent instead of the key that ended the composition, which
     /// gets no key_down_event. Implemented on macOS.
     fn ime_commit_event(&mut self, _text: &str) {}
+
+    /// tai patch 9: the window gained or lost the keyboard focus, on
+    /// Windows, macOS and X11 alike. (miniquad's window_minimized_event and
+    /// window_restored_event stand for it on some platforms only, and for
+    /// a window move on macOS.)
+    fn window_focus_event(&mut self, _focused: bool) {}
 }

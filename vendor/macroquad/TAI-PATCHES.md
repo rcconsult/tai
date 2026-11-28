@@ -44,6 +44,10 @@ tai's root `Cargo.toml` uses this copy through `[patch.crates-io]`.
    `ime_commit_event`) reach input subscribers as `ImePreedit` and
    `ImeCommit` events, like the other input events, so tai gets them in
    order with its keys (ADR 0015).
+7. `src/lib.rs`: the window's keyboard focus that the vendored miniquad
+   reports (its patch 9, `window_focus_event`) reaches input subscribers
+   as a `WindowFocus` event, so tai ends a composition when it loses the
+   focus.
 
 Drop this vendored copy once a macroquad release includes the clipboard fix,
 a way to reset a font's glyph cache without parsing it again, a way to
