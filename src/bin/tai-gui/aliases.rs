@@ -181,10 +181,6 @@ impl<P> Terminals<P> {
         self.entries.contains_key(&id)
     }
 
-    pub fn first(&self) -> Option<TermId> {
-        self.entries.keys().next().copied()
-    }
-
     pub fn pane(&self, id: TermId) -> Option<&P> {
         self.entries.get(&id).and_then(|e| e.pane.as_ref())
     }

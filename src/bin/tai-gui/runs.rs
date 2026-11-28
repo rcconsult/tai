@@ -150,6 +150,13 @@ impl RunsPane {
         }
     }
 
+    /// What goes on whether the pane is shown or not (ADR 0016): the
+    /// watchers' news, with notes for the chat. The app calls it every
+    /// frame for every workspace's runs.
+    pub fn update(&mut self, ctx: &egui::Context) {
+        self.collect(ctx);
+    }
+
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         if self.views.is_empty() {
             ui.weak("No runs yet. /run <prompt> or /task <prompt> --tools <a,b> in chat starts one and shows it here.");

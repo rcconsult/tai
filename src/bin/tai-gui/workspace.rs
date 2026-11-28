@@ -7,6 +7,8 @@ use egui_dock::DockState;
 use crate::{Tab, TermId, chat, initial_layout, runs, textview};
 
 pub struct Workspace {
+    /// Its name in the strip.
+    pub name: String,
     pub dock: DockState<Tab>,
     /// Tabs the user closed, in the order they closed them.
     pub hidden: Vec<Tab>,
@@ -33,9 +35,11 @@ pub struct Workspace {
 }
 
 impl Workspace {
-    /// A workspace with the starting layout around terminal `first`.
-    pub fn new(first: TermId) -> Self {
+    /// A workspace named `name` with the starting layout around terminal
+    /// `first`.
+    pub fn new(first: TermId, name: String) -> Self {
         Self {
+            name,
             dock: initial_layout(first),
             hidden: Vec::new(),
             last_place: Default::default(),

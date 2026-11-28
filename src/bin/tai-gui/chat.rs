@@ -192,6 +192,11 @@ pub struct ChatPane {
     /// The engine slot this pane's calls go through, made once the
     /// engine is ready.
     client: Option<Client>,
+    /// When the slot was last called to keep it alive (`KEEP_ALIVE`).
+    kept_alive: std::time::Instant,
+    /// The folder the conversation starts in, for a workspace opened from
+    /// another one (ADR 0016); tai-gui's launch folder when none.
+    start_folder: Option<String>,
     entries: Vec<Entry>,
     input: String,
     /// The conversation's answer in flight.
@@ -448,7 +453,16 @@ enum Done {
     Command(String, Result<ppxai::CommandOutcome, String>),
     /// A consent answer, an interrupt: shown only when it fails.
     Sent(Result<(), String>),
+    /// The slot kept alive (ADR 0016): shown only in the log when it fails.
+    KeptAlive(Result<String, String>),
 }
+
+/// How often a chat's engine slot is called while its workspace exists, so
+/// ppxai doesn't drop it: ppxai drops a slot unused for an hour
+/// (`server/session_manager.py`, `_session_timeout`), and any call on it
+/// counts as use (`get_or_create_session`, `touch`). ADR 0016, owner's
+/// choice.
+const KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(20 * 60);
 
 /// The client actions ppxai's roster binds to a command (ppxai
 /// `commands/factory.py`, `client_action`) that tai-gui implements. The
@@ -876,12 +890,23 @@ impl ChatPane {
             picker: Picker::default(),
             markdown: CommonMarkCache::default(),
             fonts: ChatFonts::default(),
+            kept_alive: std::time::Instant::now(),
+            start_folder: None,
         }
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, engine: &Engine) {
-        self.collect_turn(ui.ctx());
-        self.collect_jobs(ui.ctx());
+    /// Start the conversation in `folder` once the engine slot is made.
+    pub fn start_in(&mut self, folder: Option<String>) {
+        self.start_folder = folder;
+    }
+
+    /// What goes on whether the pane is shown or not (ADR 0016): the
+    /// answer in flight, finished jobs, the engine slot once the engine is
+    /// up, and keeping that slot alive. The app calls it every frame for
+    /// every workspace's chat.
+    pub fn update(&mut self, ctx: &egui::Context, engine: &Engine) {
+        self.collect_turn(ctx);
+        self.collect_jobs(ctx);
         if self.client.is_none()
             && let Ok(state) = engine.state.lock()
             && let State::Ready(link) = &*state
@@ -889,18 +914,16 @@ impl ChatPane {
             match Client::new(link) {
                 Ok(client) => {
                     let asked = client.clone();
-                    self.job(ui.ctx(), "chat-tools", move || Done::Tools(asked.tools()));
+                    self.job(ctx, "chat-tools", move || Done::Tools(asked.tools()));
                     let asked = client.clone();
-                    self.job(ui.ctx(), "chat-commands", move || {
-                        Done::Roster(asked.commands())
-                    });
+                    self.job(ctx, "chat-commands", move || Done::Roster(asked.commands()));
                     self.context_stale = true;
                     // The conversation works where tai-gui was started, as
                     // a terminal would; ppxai's own default is the home
                     // folder. Started from a launcher (cwd `/`), keep it.
                     let asked = client.clone();
-                    let start = launch_dir();
-                    self.job(ui.ctx(), "chat-folder", move || match start {
+                    let start = self.start_folder.clone().or_else(launch_dir);
+                    self.job(ctx, "chat-folder", move || match start {
                         Some(dir) => Done::Folder(asked.set_working_dir(&dir), false),
                         None => {
                             Done::Folder(asked.working_dir().map(Option::unwrap_or_default), false)
@@ -916,7 +939,7 @@ impl ChatPane {
             && let Some(asked) = client.clone()
         {
             self.folder_stale = false;
-            self.job(ui.ctx(), "chat-folder", move || {
+            self.job(ctx, "chat-folder", move || {
                 Done::Folder(asked.working_dir().map(Option::unwrap_or_default), false)
             });
         }
@@ -924,10 +947,23 @@ impl ChatPane {
             && let Some(asked) = client.clone()
         {
             self.context_stale = false;
-            self.job(ui.ctx(), "chat-context", move || {
+            self.job(ctx, "chat-context", move || {
                 Done::Context(asked.context_info())
             });
         }
+        if let Some(asked) = client
+            && self.kept_alive.elapsed() >= KEEP_ALIVE
+        {
+            self.kept_alive = std::time::Instant::now();
+            self.job(ctx, "chat-keep-alive", move || {
+                Done::KeptAlive(asked.conversation())
+            });
+        }
+        ctx.request_repaint_after(KEEP_ALIVE);
+    }
+
+    pub fn ui(&mut self, ui: &mut egui::Ui, engine: &Engine) {
+        let client = self.client.clone();
         let busy = self.turn.is_some() || self.running;
         let ready = client.is_some() && !busy;
 
@@ -1810,6 +1846,8 @@ impl ChatPane {
                 Done::Context(Ok(info)) => self.context = Some(info),
                 // The meter is a hint: it stays as it was.
                 Done::Context(Err(why)) => tracing::warn!("chat: context info: {why}"),
+                Done::KeptAlive(Ok(_)) => {}
+                Done::KeptAlive(Err(why)) => tracing::warn!("chat: keeping the slot alive: {why}"),
                 Done::Roster(Err(why)) => {
                     tracing::warn!("chat: commands: {why}");
                     self.entries.push(Entry::Error(format!(

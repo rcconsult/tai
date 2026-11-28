@@ -60,6 +60,12 @@ own text editor (TextEdit, xterm) before calling it a bug in tai.
   `WM_INPUTLANGCHANGEREQUEST` from another process made `tai-gui` (winit)
   drop every key and then hang; `Win+Space` to an installed layout works
   in both apps.
+- **Move the mouse, wait, then press.** winit's button events carry no
+  position, so egui places a press at the last move it saw. A driver that
+  sets the cursor and presses in the same instant makes the press land
+  where the cursor was before: a click on a button became a press in the
+  terminal, which then dragged a selection. Send a move, wait about
+  100 ms, then press.
 - **`SendKeys` Enter doesn't reach `tai`**: miniquad needs the scan code;
   send `VK_RETURN` with its scan code through `SendInput`.
 
