@@ -5,6 +5,12 @@
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
+# Git Bash reports a folder it was started in as C:/… (an IDE's or agent's
+# shell is), and C: would split the PATH entry below at its colon, so a
+# cold build's `zig build` wasn't found. cygpath gives the /c/… form.
+if command -v cygpath >/dev/null 2>&1; then
+    root=$(cygpath -u "$root")
+fi
 "$root/scripts/fetch-zig.sh" >/dev/null
 "$root/scripts/fetch-ghostty.sh" >/dev/null
 "$root/scripts/prefetch-zig-deps.sh" >/dev/null
