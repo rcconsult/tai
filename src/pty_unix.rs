@@ -169,6 +169,7 @@ impl Pty {
                     .spawn(move || read_loop(&reader, &tx, &reader_wake))?;
 
                 let input = Input::spawn(MasterWriter(fd.try_clone()?))?;
+                let tty = fd.try_clone()?;
 
                 let pty = Self {
                     fd,
@@ -177,7 +178,7 @@ impl Pty {
                     waited: Mutex::new(None),
                     wake,
                 };
-                Ok((pty, Child::Active(child)))
+                Ok((pty, Child::Active(Running { pid: child, tty })))
             }
         }
     }
@@ -441,15 +442,22 @@ mod tests {
 /// for it to exit via `waitpid`. Once it has exited fully, it will be
 /// considered "reaped".
 pub enum Child {
-    Active(Pid),
+    Active(Running),
     Exited(Pid),
     Reaped(wait::WaitStatus),
+}
+
+/// A running shell, with the pty master to ask which job is in front of
+/// it when it's closed.
+pub struct Running {
+    pid: Pid,
+    tty: OwnedFd,
 }
 
 impl Child {
     /// Record that the child's side of the pty has closed.
     pub fn mark_exited(&mut self) {
-        if let Child::Active(pid) = *self {
+        if let Child::Active(Running { pid, .. }) = *self {
             *self = Child::Exited(pid);
         }
     }
@@ -625,37 +633,64 @@ fn close_inherited_fds() {
     }
 }
 
-/// How long dropping a child waits for it to exit after SIGHUP, before
-/// SIGKILL.
+/// How long dropping a child waits for it and the job in front of it to
+/// exit after SIGHUP, before SIGKILL.
 const EXIT_WAIT: Duration = Duration::from_secs(1);
 
 impl Drop for Child {
     fn drop(&mut self) {
-        // Ask a running child to exit, then reap it so it isn't left a
-        // zombie. Never wait without end: a shell that ignores SIGHUP, or
-        // whose pty another process holds open, gets SIGKILL.
-        let pid = match *self {
-            Child::Active(pid) => {
-                let _ = signal::kill(pid, signal::SIGHUP);
-                pid
+        // Ask a running child to exit, and the job in front of it, then
+        // reap the child so it isn't left a zombie. The pty doesn't hang
+        // up when tai closes it (its reader thread holds the master until
+        // the shell's side closes), so tai sends the signals: SIGHUP to
+        // the shell's process group, as Ghostty does (src/termio/Exec.zig
+        // `killPid` at 108cacb1), and to the foreground job's, which a
+        // shell killed before it passes the SIGHUP on would leave running.
+        // Never wait without end: a shell or job that ignores SIGHUP, or
+        // whose pty another process holds open, gets SIGKILL. Background
+        // jobs are left to the shell, as in Ghostty.
+        let (pid, job) = match self {
+            Child::Active(Running { pid, tty }) => {
+                let pid = *pid;
+                let job = unistd::tcgetpgrp(&*tty).ok().filter(|group| *group != pid);
+                // Errors are ignored: macOS refuses (EPERM) a group whose
+                // members are all zombies (Ghostty, as above).
+                let _ = signal::killpg(pid, signal::SIGHUP);
+                if let Some(job) = job {
+                    let _ = signal::killpg(job, signal::SIGHUP);
+                }
+                (pid, job)
             }
-            Child::Exited(pid) => pid,
+            Child::Exited(pid) => (*pid, None),
             Child::Reaped(_) => return,
         };
+        // Whether any of `group` is left; a zombie member counts until
+        // it's reaped.
+        let alive = |group: Pid| signal::killpg(group, None).is_ok();
         let deadline = Instant::now() + EXIT_WAIT;
+        let mut reaped = false;
         loop {
-            match wait::waitpid(pid, Some(wait::WaitPidFlag::WNOHANG)) {
-                Ok(wait::WaitStatus::StillAlive) if Instant::now() < deadline => {
-                    std::thread::sleep(Duration::from_millis(10));
-                }
-                Ok(wait::WaitStatus::StillAlive) => {
-                    let _ = signal::kill(pid, signal::SIGKILL);
-                    let _ = wait::waitpid(pid, None);
-                    return;
-                }
-                // Reaped, or not ours to wait for any more.
-                _ => return,
+            if !reaped {
+                reaped = !matches!(
+                    wait::waitpid(pid, Some(wait::WaitPidFlag::WNOHANG)),
+                    Ok(wait::WaitStatus::StillAlive)
+                );
             }
+            let job_left = job.is_some_and(alive);
+            if reaped && !job_left {
+                return;
+            }
+            if Instant::now() >= deadline {
+                if !reaped {
+                    let _ = signal::killpg(pid, signal::SIGKILL);
+                    let _ = wait::waitpid(pid, None);
+                }
+                if let Some(job) = job.filter(|_| job_left) {
+                    let _ = signal::killpg(job, signal::SIGKILL);
+                }
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
         }
     }
 }
