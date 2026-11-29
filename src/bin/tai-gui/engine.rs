@@ -439,7 +439,8 @@ fn find_server() -> Result<PathBuf, String> {
     Err(format!(
         concat!(
             "the chat needs {} from ppxai (github.com/rcconsult/ppxai), a build ",
-            "with --owned, 1.19.5 or later. There's none on PATH or in ~/.ppxai/bin; ",
+            "with --owned: 1.19.5 or later, or its feature/v1.19.5 branch until ",
+            "1.19.5 is released. There's none on PATH or in ~/.ppxai/bin; ",
             "set TAI_PPXAI_SERVER to its path if it's elsewhere. The terminals work ",
             "without it"
         ),
