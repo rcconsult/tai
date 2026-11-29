@@ -68,9 +68,20 @@ impl FilesPane {
         std::mem::take(&mut self.actions)
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, client: Option<&Client>, folder: Option<&str>) {
+    /// `engine_down`: ppxai-server couldn't start, so no folder will come.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        client: Option<&Client>,
+        folder: Option<&str>,
+        engine_down: bool,
+    ) {
         let (Some(client), Some(folder)) = (client, folder) else {
-            ui.weak("Waiting for the chat's folder…");
+            ui.weak(if engine_down {
+                "The Files pane lists the chat's folder through ppxai-server,                  which couldn't start; the chat says why."
+            } else {
+                "Waiting for the chat's folder…"
+            });
             return;
         };
         if self.root.as_deref() != Some(folder) {

@@ -46,6 +46,13 @@ travels with the binaries.
 ```bash
 cd /path/to/tai
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+case "$(uname -s)" in
+  MINGW*|MSYS*) os=windows; ext=.exe ;;
+  Darwin) os=macos; ext= ;;
+  *) os=linux; ext= ;;
+esac
+case "$(uname -m)" in arm64|aarch64) arch=arm64 ;; *) arch=x86_64 ;; esac
+name="tai-$version-$os-$arch"
 scripts/cargo.sh build --release --bin tai
 scripts/cargo.sh build --release --features gui --bin tai-gui
 ```
@@ -72,8 +79,12 @@ scripts/cargo.sh test --features gui --bin tai-gui
   No `VCRUNTIME140.dll` or `api-ms-win-crt-*` may be in the list: they'd
   mean the static C runtime setting was lost.
 - **macOS**: `otool -L target/release/tai target/release/tai-gui` lists only
-  system frameworks and `/usr/lib` libraries; `lipo -archs` shows the
-  architecture.
+  system frameworks and `/usr/lib` libraries; `lipo -archs` (one file at a
+  time) shows the architecture. The binaries declare macOS 10.12, but
+  tai-gui links UniformTypeIdentifiers (macOS 11+): the release notes say
+  "macOS 12 or later", the oldest tested. `DYLD_BIND_AT_LAUNCH=1` on a
+  launch binds every symbol at once, so a symbol missing on this macOS
+  fails then.
 - **Linux**: `ldd target/release/tai-gui` resolves everything, and the
   newest glibc symbol needed is
   `objdump -T target/release/tai-gui | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1`.
@@ -95,24 +106,38 @@ holds one folder of the same name with:
   `scripts/third_party_licenses.py`. It lists the few crates whose
   sources carry no licence file (egui's among them).
 
+Run from the repository's root, in the same shell as step 1 (it uses
+`version`, `os`, `ext` and `name`). It stops at the first failure, and
+leaves the shell in the root:
+
 ```bash
-case "$(uname -s)" in
-  MINGW*|MSYS*) os=windows; ext=.exe ;;
-  Darwin) os=macos; ext= ;;
-  *) os=linux; ext= ;;
-esac
-arch=$(uname -m); [ "$arch" = arm64 ] || [ "$arch" = aarch64 ] && arch=arm64 || arch=x86_64
-name="tai-$version-$os-$arch"
+(
+set -eu
+# Python 3.10 or later: `python` is Python 2 on some Macs, and `python3`
+# may be only a Store stub on Windows.
+py=
+for candidate in python3 python; do
+  if "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+    py=$candidate; break
+  fi
+done
+[ -n "$py" ] || { echo "Python 3.10 or later is needed" >&2; exit 1; }
 rm -rf "dist/$name" && mkdir -p "dist/$name/third-party/fonts"
 cp "target/release/tai$ext" "target/release/tai-gui$ext" README.md LICENSE "dist/$name/"
-[ "$os" = windows ] && cp target/release/conpty.dll target/release/OpenConsole.exe "dist/$name/"
-cp fonts/README.md fonts/*LICENSE* fonts/OFL.txt "dist/$name/third-party/fonts/"
+if [ "$os" = windows ]; then
+  cp target/release/conpty.dll target/release/OpenConsole.exe "dist/$name/"
+fi
+cp fonts/README.md fonts/*LICENSE* fonts/OFL.txt fonts/SymbolsNerdFont-README.md "dist/$name/third-party/fonts/"
 cp docs/third-party/microsoft-terminal-LICENSE "dist/$name/third-party/"
-python scripts/third_party_licenses.py "dist/$name/third-party/THIRD-PARTY-LICENSES.md"
+"$py" scripts/third_party_licenses.py "dist/$name/third-party/THIRD-PARTY-LICENSES.md"
 cd dist
-if [ "$os" = windows ]; then powershell -NoProfile -Command "Compress-Archive -Force '$name' '$name.zip'"
-else tar -czf "$name.tar.gz" "$name"; fi
+if [ "$os" = windows ]; then
+  powershell -NoProfile -Command "Compress-Archive -Force '$name' '$name.zip'"
+else
+  tar -czf "$name.tar.gz" "$name"
+fi
 sha256sum "$name".* 2>/dev/null || shasum -a 256 "$name".*
+)
 ```
 
 `dist/` is for local output; don't commit it.
@@ -122,19 +147,35 @@ sha256sum "$name".* 2>/dev/null || shasum -a 256 "$name".*
 Install from the archive, not from `target/`, so the install is the
 archive's content.
 
-Everywhere into `~/.local/bin/`, which must be on `PATH` (the owner's
-choice, 2026-11-29):
+The commands are found in `~/.local/bin/`, which must be on `PATH` (the
+owner's choice, 2026-11-29):
 
-| Platform | What goes there | Notes |
+| Platform | Where | Notes |
 |---|---|---|
-| Windows | `tai.exe`, `tai-gui.exe`, `conpty.dll`, `OpenConsole.exe` | The ConPTY files must sit beside the binaries. |
-| macOS | `tai`, `tai-gui` | A downloaded archive is quarantined: `xattr -d com.apple.quarantine ~/.local/bin/tai ~/.local/bin/tai-gui`. |
-| Linux | `tai`, `tai-gui` | |
+| macOS, Linux | `tai`, `tai-gui` in `~/.local/bin/` | On macOS, a copy extracted by Finder or a browser is quarantined; `tar -xzf` in Terminal leaves it alone. |
+| Windows | the archive's folder, ConPTY files included, in `%LOCALAPPDATA%\Programs\tai\`; `tai.cmd` and `tai-gui.cmd` in `~/.local/bin/` start them | Not the binaries themselves in `~/.local/bin`: `conpty.dll` there would be on `PATH`, where Windows' DLL search finds it for any program that loads "conpty.dll" by name (portable-pty does), changing other terminals' ConPTY. A symbolic link instead of a `.cmd` needs administrator rights or Developer Mode. |
 
 ```bash
+(
+set -eu
 mkdir -p ~/.local/bin
-cp "dist/$name/tai$ext" "dist/$name/tai-gui$ext" ~/.local/bin/
-[ "$os" = windows ] && cp "dist/$name/conpty.dll" "dist/$name/OpenConsole.exe" ~/.local/bin/
+if [ "$os" = windows ]; then
+  app="$LOCALAPPDATA/Programs/tai"
+  mkdir -p "$app"
+  cp "dist/$name"/tai.exe "dist/$name"/tai-gui.exe "dist/$name"/conpty.dll "dist/$name"/OpenConsole.exe "$app/"
+  win=$(cygpath -w "$app")
+  # tai runs in the calling console's place; tai-gui is started apart, so
+  # the shell gets its prompt back.
+  printf '@"%s\\tai.exe" %%*\r\n' "$win" > ~/.local/bin/tai.cmd
+  printf '@start "" "%s\\tai-gui.exe" %%*\r\n' "$win" > ~/.local/bin/tai-gui.cmd
+else
+  cp "dist/$name/tai" "dist/$name/tai-gui" ~/.local/bin/
+  if [ "$os" = macos ]; then
+    # Only after a Finder or browser extraction; harmless otherwise.
+    xattr -d com.apple.quarantine ~/.local/bin/tai ~/.local/bin/tai-gui 2>/dev/null || true
+  fi
+fi
+)
 ```
 
 Close any running tai or tai-gui first; Windows can't replace a running
