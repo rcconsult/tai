@@ -195,6 +195,56 @@ impl Client {
         }
     }
 
+    /// The session's token totals and estimated cost, `GET /usage`.
+    pub fn usage(&self) -> Result<Usage, String> {
+        match self.link.get("/usage")? {
+            (200, text) => Ok(Usage::parse(&json(&text)?)),
+            (status, text) => Err(format!("/usage: {status}: {}", detail(&text))),
+        }
+    }
+
+    /// Set a tool setting, `POST /tools/config`, as the web app's Verbose
+    /// Tools item sets `verbose` to `on` or `off`.
+    pub fn set_tool_config(&self, setting: &str, value: &str) -> Result<(), String> {
+        let body = serde_json::json!({ "setting": setting, "value": value });
+        match self.link.post_json("/tools/config", &body, CALL_TIMEOUT)? {
+            (200, _) => Ok(()),
+            (status, text) => Err(format!("/tools/config: {status}: {}", detail(&text))),
+        }
+    }
+
+    /// Turn ppxai's debug log on or off, `POST /debug-log`: whether it's
+    /// on now, and its file.
+    pub fn set_debug_log(&self, on: bool) -> Result<(bool, Option<String>), String> {
+        let body = serde_json::json!({ "enabled": on });
+        match self.link.post_json("/debug-log", &body, CALL_TIMEOUT)? {
+            (200, text) => {
+                let v = json(&text)?;
+                Ok((
+                    v["enabled"].as_bool().unwrap_or(on),
+                    v["log_file"].as_str().map(str::to_string),
+                ))
+            }
+            (status, text) => Err(format!("/debug-log: {status}: {}", detail(&text))),
+        }
+    }
+
+    /// A file attached to the conversation, by its id, `GET
+    /// /files/serve/{id}`, as the web app previews one.
+    pub fn attached_file(&self, file_id: &str) -> Result<Vec<u8>, String> {
+        let id: String = url_encoded(file_id);
+        match self
+            .link
+            .get_bytes(&format!("/files/serve/{id}"), ATTACHED_LIMIT)?
+        {
+            (200, bytes) => Ok(bytes),
+            (status, bytes) => Err(format!(
+                "/files/serve: {status}: {}",
+                detail(&String::from_utf8_lossy(&bytes))
+            )),
+        }
+    }
+
     pub fn working_dir(&self) -> Result<Option<String>, String> {
         match self.link.get("/context/working_dir")? {
             (200, text) => Ok(json(&text)?["path"]
@@ -655,6 +705,68 @@ impl Client {
             (200, text) => Ok(CommandOutcome::parse(&json(&text)?)),
             (_, text) => Err(detail(&text)),
         }
+    }
+}
+
+/// `GET /usage`: the session's running totals (ppxai `engine.get_usage`),
+/// which the web app's usage badge shows (`updateUsage`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Usage {
+    pub prompt: u64,
+    pub completion: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    /// Estimated, in dollars; 0 for free and local models.
+    pub cost: f64,
+}
+
+impl Usage {
+    fn parse(v: &Value) -> Self {
+        let n = |key: &str| v[key].as_u64().unwrap_or(0);
+        Self {
+            prompt: n("prompt_tokens"),
+            completion: n("completion_tokens"),
+            cache_read: n("cache_read_input_tokens"),
+            cache_write: n("cache_creation_input_tokens"),
+            cost: v["estimated_cost"].as_f64().unwrap_or(0.0),
+        }
+    }
+
+    /// "1.2K↓/0.5K↑ $0.0045", as the web app's badge reads
+    /// (`web/shared/formatters.js`, `formatUsageBadge`): input down, output
+    /// up, cached input in brackets, and no cost when it's 0.
+    pub fn label(&self) -> String {
+        let k = |n: u64| {
+            if n >= 1000 {
+                format!("{:.1}K", n as f64 / 1000.0)
+            } else {
+                n.to_string()
+            }
+        };
+        let cached = self.cache_read + self.cache_write;
+        let tokens = if cached > 0 {
+            format!(
+                "{}↓ ({} cached)/{}↑",
+                k(self.prompt + cached),
+                k(cached),
+                k(self.completion)
+            )
+        } else {
+            format!("{}↓/{}↑", k(self.prompt), k(self.completion))
+        };
+        if self.cost > 0.0 {
+            format!("{tokens} ${:.4}", self.cost)
+        } else {
+            tokens
+        }
+    }
+
+    /// The badge's tooltip, as the web app's.
+    pub fn tip(&self) -> String {
+        format!(
+            "This session's tokens and estimated cost\nPrompt: {}, Cache read: {}, Cache write: {}, Completion: {}, Cost: ${:.4}",
+            self.prompt, self.cache_read, self.cache_write, self.completion, self.cost
+        )
     }
 }
 
@@ -1173,6 +1285,42 @@ impl Completion {
     }
 }
 
+/// The most of an attached file tai-gui fetches to show it: ppxai stores
+/// attachments of up to 10 MB (`server/models.py`).
+const ATTACHED_LIMIT: u64 = 16 * 1024 * 1024;
+
+/// `id` with everything but unreserved characters percent-encoded, for a
+/// path segment.
+fn url_encoded(id: &str) -> String {
+    id.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// A run in ppxai's `background_agents`: an active `/v1/agent` run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BackgroundRun {
+    pub id: String,
+    pub status: String,
+    pub task: String,
+}
+
+/// A file in ppxai's `context_attachments`: one attached to the
+/// conversation (`engine/artifact_projections.py`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ContextAttachment {
+    pub name: String,
+    /// "image", "pdf" or "file".
+    pub kind: String,
+    pub media_type: String,
+    pub file_id: String,
+}
+
 /// The fields of ppxai's AppState that tai-gui follows, as `state_sync`
 /// and `working_dir_changed` events report them (ppxai `engine/client.py`,
 /// `SSE_SYNC_FIELDS`). ppxai queues them as they change and sends them in
@@ -1186,6 +1334,12 @@ pub struct StateSync {
     /// `model_supports_vision`: whether the model reads images, as ppxai's
     /// model facts say (`engine/provider_ops.py`, `set_model`).
     pub vision: Option<bool>,
+    pub tools_verbose: Option<bool>,
+    pub debug_log: Option<bool>,
+    /// `background_agents`: the active `/v1/agent` runs, server-wide.
+    pub background: Option<Vec<BackgroundRun>>,
+    /// `context_attachments`: the files attached to the conversation.
+    pub attachments: Option<Vec<ContextAttachment>>,
 }
 
 impl StateSync {
@@ -1227,6 +1381,28 @@ impl StateSync {
             provider: string("provider"),
             model: string("model"),
             vision: data["model_supports_vision"].as_bool(),
+            tools_verbose: data["tools_verbose"].as_bool(),
+            debug_log: data["debug_log"].as_bool(),
+            background: data["background_agents"].as_array().map(|runs| {
+                runs.iter()
+                    .map(|r| BackgroundRun {
+                        id: r["run_id"].as_str().unwrap_or_default().to_string(),
+                        status: r["status"].as_str().unwrap_or_default().to_string(),
+                        task: r["task"].as_str().unwrap_or_default().to_string(),
+                    })
+                    .collect()
+            }),
+            attachments: data["context_attachments"].as_array().map(|files| {
+                files
+                    .iter()
+                    .map(|f| ContextAttachment {
+                        name: f["name"].as_str().unwrap_or("file").to_string(),
+                        kind: f["kind"].as_str().unwrap_or("file").to_string(),
+                        media_type: f["media_type"].as_str().unwrap_or_default().to_string(),
+                        file_id: f["file_id"].as_str().unwrap_or_default().to_string(),
+                    })
+                    .collect()
+            }),
         }
     }
 
@@ -1237,6 +1413,10 @@ impl StateSync {
         self.provider = later.provider.or(self.provider.take());
         self.model = later.model.or(self.model.take());
         self.vision = later.vision.or(self.vision);
+        self.tools_verbose = later.tools_verbose.or(self.tools_verbose);
+        self.debug_log = later.debug_log.or(self.debug_log);
+        self.background = later.background.or(self.background.take());
+        self.attachments = later.attachments.or(self.attachments.take());
     }
 
     pub fn is_empty(&self) -> bool {
@@ -2758,6 +2938,36 @@ mod tests {
     }
 
     #[test]
+    fn state_carries_runs_attachments_and_toggles() {
+        let state = super::StateSync::from_fields(&serde_json::json!({
+            "tools_verbose": true, "debug_log": false,
+            "background_agents": [{"run_id": "r1", "status": "running", "task": "fix it", "owner": "o"}],
+            "context_attachments": [{"name": "a.png", "kind": "image", "media_type": "image/png", "file_id": "f1"}]}));
+        assert_eq!(state.tools_verbose, Some(true));
+        assert_eq!(state.debug_log, Some(false));
+        assert_eq!(state.background.as_ref().unwrap()[0].task, "fix it");
+        assert_eq!(state.attachments.as_ref().unwrap()[0].file_id, "f1");
+        // Not reported: unknown, not empty.
+        assert_eq!(
+            super::StateSync::from_fields(&serde_json::json!({})).background,
+            None
+        );
+        assert_eq!(super::url_encoded("a b/c"), "a%20b%2Fc");
+    }
+
+    #[test]
+    fn usage_reads_as_the_web_badge() {
+        let usage = super::Usage::parse(&serde_json::json!({"prompt_tokens":1200,
+            "completion_tokens":512,"estimated_cost":0.00451}));
+        assert_eq!(usage.label(), "1.2K↓/512↑ $0.0045");
+        let cached = super::Usage::parse(&serde_json::json!({"prompt_tokens":800,
+            "completion_tokens":40,"cache_read_input_tokens":3000,
+            "cache_creation_input_tokens":200}));
+        assert_eq!(cached.label(), "4.0K↓ (3.2K cached)/40↑");
+        assert_eq!(super::Usage::parse(&serde_json::json!({})).label(), "0↓/0↑");
+    }
+
+    #[test]
     fn context_info_reads_as_the_web_badge() {
         let info = ContextInfo::parse(&serde_json::json!({"estimated_tokens":15234,
             "context_limit":128000,"usage_percent":11.9,"injected_contexts":[{},{}],
@@ -2835,6 +3045,7 @@ mod tests {
                 provider: Some("p".into()),
                 model: Some("m2".into()),
                 vision: Some(false),
+                ..StateSync::default()
             }
         );
         assert_eq!(
