@@ -1158,6 +1158,7 @@ impl ChatPane {
         let client = self.client.clone();
         let busy = self.turn.is_some() || self.running;
         let ready = client.is_some() && !busy;
+        let input_id = egui::Id::new("chat-input-text");
 
         egui::Panel::bottom("chat-input")
             .resizable(false)
@@ -1185,7 +1186,6 @@ impl ChatPane {
                 if let Some(client) = &client {
                     self.controls(ui, client, busy);
                 }
-                let input_id = egui::Id::new("chat-input-text");
                 let focused = ui.memory(|m| m.has_focus(input_id));
                 // ppxai's suggestions, while they answer the text before the
                 // caret: Up and Down choose, Tab takes one, and so does Enter
@@ -1476,6 +1476,38 @@ impl ChatPane {
                         self.stop(ui.ctx());
                     }
                 });
+            // A click in the conversation that no field took gives the
+            // keyboard back to the chat box, the owner's choice
+            // (2026-11-29). Otherwise the keyboard stays where it was, often
+            // a terminal clicked earlier, which keeps egui's focus, or with
+            // nothing focused the terminal takes it (terminal.rs). Only a
+            // click on this pane's layer counts: not one on a menu, a popup
+            // or a window above it.
+            let pane = ui.clip_rect();
+            let layer = ui.layer_id();
+            let click = ui
+                .input(|i| {
+                    i.pointer
+                        .primary_clicked()
+                        .then(|| i.pointer.interact_pos())
+                })
+                .flatten()
+                .filter(|p| pane.contains(*p) && ui.ctx().layer_id_at(*p) == Some(layer));
+            // A field the click itself landed on keeps the keyboard; a field
+            // elsewhere, the terminal's included, gives it up (found on
+            // Linux).
+            let ctx = ui.ctx().clone();
+            let field = |p: egui::Pos2| {
+                ctx.memory(|m| m.focused())
+                    .filter(|id| *id != input_id)
+                    .and_then(|id| ctx.read_response(id))
+                    .is_some_and(|r| r.rect.contains(p))
+            };
+            if let Some(p) = click
+                && !field(p)
+            {
+                ui.memory_mut(|m| m.request_focus(input_id));
+            }
         });
 
         self.consent_dialog(ui.ctx());
