@@ -38,10 +38,11 @@ egui_dock = { version = "0.21.1", optional = true }
 ureq = { version = "=3.4.2", default-features = false, features = ["rustls", "platform-verifier"], optional = true }
 # One image crate for everything (ADR 0014, step 2): Kitty images in the
 # terminal decode PNG through it in both binaries (src/term/images.rs), the
-# vendored macroquad uses it (vendor/macroquad/TAI-PATCHES.md, patch 5), and
-# the `gui` feature adds JPEG, GIF and WebP for images in answers
-# (src/bin/tai-gui/answer_images.rs). The version eframe already brings in.
-image = { version = "0.25.10", default-features = false, features = ["png"] }
+# vendored macroquad uses it (vendor/macroquad/TAI-PATCHES.md, patch 5),
+# images in tai-gui's answers (src/bin/tai-gui/answer_images.rs), and images
+# dropped on a terminal, in both binaries (`dropped_image`), so both decode
+# PNG, JPEG, GIF and WebP. The version eframe already brings in.
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 # Checks web image URLs before they're fetched (answer_images.rs).
 url = { version = "2.5.8", optional = true }
 serde_json = { version = "1.0.154", optional = true }
@@ -76,9 +77,6 @@ gui = [
     "dep:eframe",
     "dep:egui_dock",
     "dep:ureq",
-    "image/jpeg",
-    "image/gif",
-    "image/webp",
     "dep:url",
     "dep:serde_json",
     "dep:getrandom",

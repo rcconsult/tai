@@ -130,9 +130,69 @@ pub fn encode_paste(text: &str, bracketed: bool) -> libghostty_vt::error::Result
     Ok(buf)
 }
 
+/// Dropped files' paths as text for a shell prompt, to paste (not run).
+///
+/// Off Windows, as Ghostty's macOS app does: each shell-sensitive
+/// character gets a backslash, and the paths are joined by spaces
+/// (`macos/Sources/Ghostty/Ghostty.Shell.swift`, `escape`, and
+/// `NSPasteboard+Extension.swift`, `getOpinionatedStringContents`, at
+/// 108cacb1). On Windows, as Windows Terminal does: a path with a space is
+/// put in double quotes (`src/cascadia/TerminalControl/TermControl.cpp`,
+/// `_DragDropHandler`, at microsoft/terminal 9a8127f201). A path with a
+/// control character, or one that isn't UTF-8, is left out: no quoting
+/// keeps a newline in it from reaching the shell as Enter.
+pub fn dropped_paths<'a>(
+    paths: impl IntoIterator<Item = &'a std::path::Path>,
+    windows: bool,
+) -> String {
+    const ESCAPED: &str = "\\ ()[]{}<>\"'`!#$&;|*?\t";
+    paths
+        .into_iter()
+        .filter_map(|path| path.to_str())
+        .filter(|path| !path.is_empty() && !path.chars().any(|c| c.is_control() && c != '\t'))
+        .map(|path| {
+            if windows {
+                if path.contains(' ') {
+                    format!("\"{path}\"")
+                } else {
+                    path.to_string()
+                }
+            } else {
+                let mut out = String::with_capacity(path.len());
+                for c in path.chars() {
+                    if ESCAPED.contains(c) {
+                        out.push('\\');
+                    }
+                    out.push(c);
+                }
+                out
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropped_paths_are_quoted_for_the_shell() {
+        use std::path::Path;
+        let unix = [Path::new("/tmp/a b/it's (1).txt"), Path::new("/x/$y")];
+        assert_eq!(
+            dropped_paths(unix, false),
+            "/tmp/a\\ b/it\\'s\\ \\(1\\).txt /x/\\$y"
+        );
+        let windows = [Path::new(r"C:\My Files\a.txt"), Path::new(r"C:\b.txt")];
+        assert_eq!(
+            dropped_paths(windows, true),
+            r#""C:\My Files\a.txt" C:\b.txt"#
+        );
+        // A newline would be Enter at the prompt.
+        let odd = [Path::new("/tmp/a\nrm -rf ~"), Path::new("/ok")];
+        assert_eq!(dropped_paths(odd, false), "/ok");
+    }
 
     #[test]
     fn macos_cmd_chords() {

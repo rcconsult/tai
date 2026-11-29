@@ -205,6 +205,15 @@ impl<P> Terminals<P> {
         self.entries.values_mut().filter_map(|e| e.pane.as_mut())
     }
 
+    /// The first terminal, in the order they were created, whose pane
+    /// passes `test`.
+    pub fn find_where(&self, test: impl Fn(&P) -> bool) -> Option<TermId> {
+        self.entries
+            .iter()
+            .find(|(_, e)| e.pane.as_ref().is_some_and(&test))
+            .map(|(&id, _)| id)
+    }
+
     /// The titles of the terminals whose pane passes `test`, in the order
     /// they were created.
     pub fn titles_where(&self, test: impl Fn(&P) -> bool) -> Vec<String> {

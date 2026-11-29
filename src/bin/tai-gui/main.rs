@@ -1141,8 +1141,13 @@ impl eframe::App for App {
                 ui.ctx().request_repaint();
             }
         }
-        // Files dropped on the window are attached to the shown
-        // workspace's chat, which comes to the front (attach.rs).
+        // Files dropped on the window go to the terminal that has the
+        // keyboard, as their paths at its prompt, or else are attached to
+        // the shown workspace's chat, which comes to the front (attach.rs).
+        // winit says nothing of where a drop lands, and an OS drag sends
+        // the window no pointer moves, so the keyboard decides, and the
+        // overlay says which.
+        let keyboard = self.terminals.find_where(TerminalPane::has_keyboard);
         let dropped: Vec<std::path::PathBuf> = ui.input(|i| {
             i.raw
                 .dropped_files
@@ -1151,11 +1156,30 @@ impl eframe::App for App {
                 .collect()
         });
         if !dropped.is_empty() {
-            let ws = &mut self.workspaces[self.active];
-            ws.chat.attach_paths(dropped);
-            ws.focus_tab(Tab::Chat);
+            match keyboard.and_then(|id| self.terminals.pane_mut(id)) {
+                Some(terminal) => {
+                    if let Err(e) = terminal.paste_paths(&dropped) {
+                        tracing::error!("failed to paste dropped paths: {e}");
+                    }
+                    // An image is shown too, in a tab of its own, where tai
+                    // draws it in the terminal (src/main.rs).
+                    let ws = &mut self.workspaces[self.active];
+                    for path in dropped.iter().filter(|p| term::images::is_shown_image(p)) {
+                        ws.open_image(path.clone());
+                    }
+                }
+                None => {
+                    let ws = &mut self.workspaces[self.active];
+                    ws.chat.attach_paths(dropped);
+                    ws.focus_tab(Tab::Chat);
+                }
+            }
         }
         if ui.input(|i| !i.raw.hovered_files.is_empty()) {
+            let hint = match keyboard {
+                Some(id) => format!("Drop to paste the path into {}", self.terminals.title(id)),
+                None => "Drop to attach to the chat".to_string(),
+            };
             let screen = ui.ctx().content_rect();
             let painter = ui.ctx().layer_painter(egui::LayerId::new(
                 egui::Order::Foreground,
@@ -1165,7 +1189,7 @@ impl eframe::App for App {
             painter.text(
                 screen.center(),
                 egui::Align2::CENTER_CENTER,
-                "Drop to attach to the chat",
+                hint,
                 egui::FontId::proportional(22.0),
                 egui::Color32::WHITE,
             );
