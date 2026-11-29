@@ -268,6 +268,8 @@ pub struct ChatPane {
     debug_log: bool,
     /// The active `/v1/agent` runs, as the web app's background badge.
     background: Vec<ppxai::BackgroundRun>,
+    /// When ppxai's state was last read for them.
+    background_polled: Option<Instant>,
     /// The files attached to the conversation, as the web app's "N in
     /// context" badge.
     in_context: Vec<ppxai::ContextAttachment>,
@@ -1058,6 +1060,7 @@ impl ChatPane {
             verbose: false,
             debug_log: false,
             background: Vec::new(),
+            background_polled: None,
             in_context: Vec::new(),
             context_stale: false,
             jobs: Vec::new(),
@@ -1171,6 +1174,21 @@ impl ChatPane {
             self.job(ctx, "chat-folder", move || {
                 Done::Folder(asked.working_dir().map(Option::unwrap_or_default), false)
             });
+        }
+        // While runs are active, their count follows them: ppxai reports
+        // them only inside a stream or a command's answer, so a run
+        // collected or ended in the Preview pane kept the badge (found on
+        // macOS).
+        if !self.background.is_empty() {
+            if self
+                .background_polled
+                .is_none_or(|at| at.elapsed() >= BACKGROUND_POLL)
+                && let Some(asked) = client.clone()
+            {
+                self.background_polled = Some(Instant::now());
+                self.job(ctx, "chat-state", move || Done::State(asked.state()));
+            }
+            ctx.request_repaint_after(BACKGROUND_POLL);
         }
         if self.context_stale
             && let Some(asked) = client.clone()
@@ -3325,6 +3343,9 @@ fn fetch_attached(
     };
     Ok((path, kind))
 }
+
+/// How often ppxai's state is read while runs are active.
+const BACKGROUND_POLL: Duration = Duration::from_secs(5);
 
 /// How long "Copied" stays after a copy.
 const COPIED_FOR: f64 = 1.5;
