@@ -40,7 +40,7 @@ use libghostty_vt::{
     mode::Mode,
     point::{Coordinate, Point},
     render::{CellIterator, Dirty, RenderState, RowIterator},
-    screen::{RowSemanticPrompt, Screen},
+    screen::RowSemanticPrompt,
 };
 
 use crate::fonts::{Coverage, Face, Typeface};
@@ -363,16 +363,16 @@ async fn main() -> Result<()> {
                 // Files dropped on the window: their paths at the prompt,
                 // quoted for the shell and not run, as tai-gui pastes them
                 // into a terminal (shortcuts.rs, `dropped_paths`). An image
-                // is shown too, here in the terminal above the prompt
-                // (`show_dropped_image`), where tai-gui opens a tab for it;
-                // not over a full-screen program (the alternate screen),
-                // which owns the screen.
+                // is shown too, here in the terminal (`show_dropped_image`),
+                // where tai-gui opens a tab for it, but only at a prompt the
+                // shell marks (OSC 133): not over a full-screen program,
+                // and not where tai can't tell where the shell's line is.
                 let dropped: Vec<std::path::PathBuf> = macroquad::input::get_dropped_files()
                     .into_iter()
                     .filter_map(|f| f.path)
                     .collect();
                 if dropped.iter().any(|p| term::images::is_shown_image(p))
-                    && terminal.active_screen()? != Screen::Alternate
+                    && terminal.is_cursor_at_prompt()?
                 {
                     let (cols, rows) = grid_size.get();
                     let (cell_w, cell_h) = cell_pixels.get();
@@ -527,16 +527,18 @@ impl FrameStats {
     }
 }
 
-/// Draw a dropped image in the terminal, a full-width block of its own.
-/// With the shell's prompt marks (OSC 133, from tai's shell integration),
-/// lines are inserted above the prompt's first row and the image drawn
-/// there: the prompt, what's typed and the cursor move down together, so a
-/// shell that redraws its line with relative moves (zsh) still lands on it.
-/// Without them, it goes below the cursor's line, and the cursor below it.
-/// On Windows it always does: ConPTY keeps its own copy of the screen and
-/// the shell's line is drawn where ConPTY has it, so inserted rows would
-/// put the image over the line (seen with PSReadLine), while below it the
-/// line stays in place on the prompt's row.
+/// Draw a dropped image in the terminal, a full-width block of its own,
+/// only where the shell marks its prompt (OSC 133, from tai's shell
+/// integration): without the marks tai can't tell where the shell's line
+/// is, and the shell's redraw would write over the image (seen on macOS),
+/// so only the path is pasted. Rows are inserted above the prompt's first
+/// row and the image drawn there: the prompt, what's typed and the cursor
+/// move down together, so a shell that redraws its line with relative
+/// moves (zsh) still lands on it. On Windows the image goes below the
+/// cursor's line instead: ConPTY keeps its own copy of the screen and the
+/// shell's line is drawn where ConPTY has it, so inserted rows would put
+/// the image over the line (seen with PSReadLine), while below it the line
+/// stays in place on the prompt's row.
 fn show_dropped_image(
     terminal: &mut Terminal<'_, '_>,
     rgba: &[u8],
@@ -546,7 +548,7 @@ fn show_dropped_image(
 ) -> Result<()> {
     let image_rows = u16::try_from(sixel::cell_rows(height, cell_height)).unwrap_or(u16::MAX);
     let commands = sixel::kitty_commands(rgba, width, height);
-    if cfg!(windows) || !terminal.is_cursor_at_prompt()? {
+    if cfg!(windows) {
         terminal.vt_write(b"\r\n");
         for command in &commands {
             terminal.vt_write(command);
