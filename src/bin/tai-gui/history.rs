@@ -143,6 +143,13 @@ fn save(path: &Path, entries: &[String]) -> std::io::Result<()> {
 }
 
 fn default_path() -> Option<PathBuf> {
+    Some(state_dir()?.join("history.jsonl"))
+}
+
+/// tai's own per-user folder for what it keeps: `%APPDATA%/tai` on
+/// Windows, `~/Library/Application Support/tai` on macOS, and
+/// `$XDG_STATE_HOME/tai` (else `~/.local/state/tai`) elsewhere.
+pub fn state_dir() -> Option<PathBuf> {
     let var = |name: &str| {
         std::env::var_os(name)
             .filter(|v| !v.is_empty())
@@ -155,7 +162,7 @@ fn default_path() -> Option<PathBuf> {
     } else {
         var("XDG_STATE_HOME").or_else(|| Some(var("HOME")?.join(".local/state")))?
     };
-    Some(dir.join("tai").join("history.jsonl"))
+    Some(dir.join("tai"))
 }
 
 #[cfg(test)]

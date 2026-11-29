@@ -3260,8 +3260,11 @@ pub fn show_reply(
     });
 }
 
-/// Fetch an attached file into tai's own temporary folder, under its id,
-/// to show it: where it went, and its kind.
+/// Fetch an attached file into tai's own per-user folder, under its id,
+/// to show it: where it went, and its kind. Not the system's temporary
+/// folder, which other users share on Unix, where one could plant a link
+/// at a name tai would write to; the file is made anew each time, without
+/// following a link (owner-only on Unix).
 fn fetch_attached(
     client: &ppxai::Client,
     file: &ppxai::ContextAttachment,
@@ -3278,10 +3281,31 @@ fn fetch_attached(
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect();
-    let dir = std::env::temp_dir().join("tai-attachments").join(id);
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let dir = crate::history::state_dir()
+        .ok_or("there's no folder for tai's files (no HOME or APPDATA)")?
+        .join("attachments")
+        .join(if id.is_empty() { "file".into() } else { id });
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(name);
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    // A file or link from before goes; remove_file removes a link itself.
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(nix::libc::O_NOFOLLOW);
+    }
+    std::io::Write::write_all(&mut options.open(&path).map_err(|e| e.to_string())?, &bytes)
+        .map_err(|e| e.to_string())?;
     let kind = if file.kind == "file" && file.media_type == "application/pdf" {
         "pdf".to_string()
     } else {
