@@ -1170,8 +1170,6 @@ impl TerminalPane {
         self.encode_key(p.action, p.key, p.ucp, p.mods, text)
     }
 
-    /// A key and its text to the program, through the terminal core tai
-    /// shares (src/term/keys.rs).
     /// Send the program Ctrl+V's press, and its release too when
     /// `released` (egui-winit let only the release through); otherwise the
     /// release comes as its own key event.
@@ -1183,6 +1181,8 @@ impl TerminalPane {
         Ok(())
     }
 
+    /// A key and its text to the program, through the terminal core tai
+    /// shares (src/term/keys.rs).
     fn encode_key(
         &mut self,
         action: key::Action,
