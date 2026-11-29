@@ -2846,8 +2846,6 @@ fn command(input: &str) -> Option<(&str, &str)> {
     .then(|| (name, args.trim()))
 }
 
-/// The input as the transcript shows it. The value of a subcommand the
-/// roster marks sensitive is masked; with no roster, every argument is.
 /// A restored conversation's turns as the chat shows them: a prompt, the
 /// files it had attached, and the answer as Markdown.
 fn transcript(turns: Vec<ppxai::Turn>) -> Vec<Entry> {
@@ -2872,6 +2870,8 @@ fn transcript(turns: Vec<ppxai::Turn>) -> Vec<Entry> {
     out
 }
 
+/// The input as the transcript shows it. The value of a subcommand the
+/// roster marks sensitive is masked; with no roster, every argument is.
 fn redact(spec: Option<&ppxai::CommandSpec>, input: &str) -> String {
     let Some((name, args)) = command(input) else {
         return input.to_string();
