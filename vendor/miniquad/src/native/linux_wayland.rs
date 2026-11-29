@@ -1295,9 +1295,9 @@ where
                         d.dropped_files = Default::default();
                         for filename in filenames.lines() {
                             let path = std::path::PathBuf::from(filename);
-                            if let Ok(bytes) = std::fs::read(&path) {
+                            // tai: the path only (TAI-PATCHES.md, 11).
+                            if path.exists() {
                                 d.dropped_files.paths.push(path);
-                                d.dropped_files.bytes.push(bytes);
                             }
                         }
                         // drop d since files_dropped_event is likely to need access to it

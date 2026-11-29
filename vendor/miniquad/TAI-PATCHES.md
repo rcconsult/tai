@@ -75,3 +75,15 @@ need changes miniquad doesn't have.
     Right, Home, Up, PageUp or Delete, as winit and egui report it to
     tai-gui. Upstream names it by its first keysym only, a digit always.
     KP_Begin (keypad 5) stays the digit, as egui has no key for it.
+11. Dropped files keep their paths only (`src/native/windows.rs`,
+    `macos.rs`, `linux_x11.rs`, `linux_wayland.rs`), and
+    `window::dropped_file_count` counts paths (`src/lib.rs`);
+    `dropped_file_bytes` is `None` on these platforms. Upstream read
+    every dropped file whole on the UI thread, and on Windows unwrapped
+    the read, so a dropped folder panicked in the window procedure. tai
+    pastes the paths at the shell's prompt (`src/shortcuts.rs`,
+    `dropped_paths`), as tai-gui does. Elsewhere a path is kept when it
+    exists, which the read used to check. On Windows, `WM_DROPFILES` now
+    also sends `files_dropped_event` (with the display lock released, as
+    the other platforms do) and calls `DragFinish`; upstream did neither,
+    so a drop never reached the app and its HDROP was never freed.

@@ -18,7 +18,7 @@ use winapi::{
     um::{
         imm::{HIMC, ImmGetContext, ImmReleaseContext},
         libloaderapi::{GetModuleHandleW, GetProcAddress},
-        shellapi::{DragAcceptFiles, DragQueryFileW, HDROP},
+        shellapi::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
         shellscalingapi::*,
         wingdi::*,
         winuser::*,
@@ -793,10 +793,15 @@ unsafe extern "system" fn win32_wndproc(
                         let path = path.assume_init();
                         PathBuf::from(OsString::from_wide(&path[0..path_len]))
                     };
-                    d.dropped_files.bytes.push(std::fs::read(&path).unwrap());
+                    // tai: the path only (TAI-PATCHES.md, 11).
                     d.dropped_files.paths.push(path);
                 }
             }
+            // tai: tell the app, as the other platforms do, with the lock
+            // released for it; and free the drop (TAI-PATCHES.md, 11).
+            drop(d);
+            event_handler.files_dropped_event();
+            DragFinish(hdrop);
         }
         WM_ACTIVATE => {
             if LOWORD(wparam as _) == WA_ACTIVE || LOWORD(wparam as _) == WA_CLICKACTIVE {

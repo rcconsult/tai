@@ -39,6 +39,7 @@ use libghostty_vt::{
     kitty::graphics::{Graphics, PlacementIterator},
     mode::Mode,
     render::{CellIterator, Dirty, RenderState, RowIterator},
+    screen::Screen,
 };
 
 use crate::fonts::{Coverage, Face, Typeface};
@@ -358,6 +359,49 @@ async fn main() -> Result<()> {
                     }
                 }
 
+                // Files dropped on the window: their paths at the prompt,
+                // quoted for the shell and not run, as tai-gui pastes them
+                // into a terminal (shortcuts.rs, `dropped_paths`). An image
+                // is shown too, here in the terminal above the line the
+                // paths go on, where tai-gui opens a tab for it; not over a
+                // full-screen program (the alternate screen), which owns
+                // the screen.
+                let dropped: Vec<std::path::PathBuf> = macroquad::input::get_dropped_files()
+                    .into_iter()
+                    .filter_map(|f| f.path)
+                    .collect();
+                if dropped.iter().any(|p| term::images::is_shown_image(p))
+                    && terminal.active_screen()? != Screen::Alternate
+                {
+                    let (cols, rows) = grid_size.get();
+                    let (cell_w, cell_h) = cell_pixels.get();
+                    // At most the screen's width, and half its height.
+                    let fit = (u32::from(cols) * cell_w, u32::from(rows) * cell_h / 2);
+                    for path in dropped.iter().filter(|p| term::images::is_shown_image(p)) {
+                        match dropped_image(path, fit) {
+                            Ok((rgba, width, height)) => {
+                                terminal.vt_write(b"\r\n");
+                                for command in sixel::kitty_commands(&rgba, width, height) {
+                                    terminal.vt_write(&command);
+                                }
+                                for _ in 0..sixel::cell_rows(height, cell_h) {
+                                    terminal.vt_write(b"\r\n");
+                                }
+                                content_changed = true;
+                            }
+                            Err(e) => tracing::warn!("dropped image {}: {e}", path.display()),
+                        }
+                    }
+                }
+                let text =
+                    shortcuts::dropped_paths(dropped.iter().map(|p| p.as_path()), cfg!(windows));
+                if !text.is_empty() {
+                    let bracketed = terminal.mode(Mode::BRACKETED_PASTE)?;
+                    input
+                        .response
+                        .extend(shortcuts::encode_paste(&text, bracketed)?);
+                }
+
                 // Write the composed response back to the PTY,
                 // and clear it in preparation of the next frame.
                 let typed = !input.response.is_empty();
@@ -486,6 +530,31 @@ impl FrameStats {
             *self = Self::new().expect("stats are on");
         }
     }
+}
+
+/// The largest side and allocation a dropped image may decode to, as for
+/// tai-gui's answer images (answer_images.rs): a bigger one is refused.
+const DROPPED_MAX_SIDE: u32 = 8192;
+const DROPPED_MAX_ALLOC: u64 = 256 * 1024 * 1024;
+
+/// An image file dropped on the terminal as RGBA pixels, scaled down to
+/// fit `fit` (width and height in pixels), with its width and height: for
+/// `sixel::kitty_commands`, which shows it at the cursor.
+fn dropped_image(path: &std::path::Path, fit: (u32, u32)) -> Result<(Vec<u8>, usize, usize)> {
+    let mut reader = image::ImageReader::open(path)?.with_guessed_format()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(DROPPED_MAX_SIDE);
+    limits.max_image_height = Some(DROPPED_MAX_SIDE);
+    limits.max_alloc = Some(DROPPED_MAX_ALLOC);
+    reader.limits(limits);
+    let mut image = reader.decode()?;
+    let (w, h) = (fit.0.max(1), fit.1.max(1));
+    if image.width() > w || image.height() > h {
+        image = image.resize(w, h, image::imageops::FilterType::Triangle);
+    }
+    let rgba = image.to_rgba8();
+    let (width, height) = (rgba.width() as usize, rgba.height() as usize);
+    Ok((rgba.into_raw(), width, height))
 }
 
 /// Push new grid dimensions to the terminal (so it reflows text) and to the

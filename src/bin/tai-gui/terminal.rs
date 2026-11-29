@@ -158,6 +158,9 @@ pub struct TerminalPane {
     /// Whether the pane had the keyboard last frame, to end a composition
     /// when it loses it.
     had_focus: bool,
+    /// The pane's widget, once drawn, to ask egui whether it has the
+    /// keyboard.
+    widget: Option<egui::Id>,
     atlas: GlyphAtlas,
     /// This pane's GPU objects, its own as its atlas is (gpu.rs).
     gpu: crate::gpu::PaneId,
@@ -306,6 +309,7 @@ impl TerminalPane {
             pending_key: None,
             caret: Default::default(),
             had_focus: false,
+            widget: None,
             atlas: GlyphAtlas::new(crate::cells::ATLAS_MAX_HEIGHT),
             gpu: crate::gpu::PaneId::new(),
             instances: Arc::new(Vec::new()),
@@ -374,6 +378,30 @@ impl TerminalPane {
         }
         self.want_focus = true;
         Ok(true)
+    }
+
+    /// Whether the pane has the keyboard: egui drops the focus of a widget
+    /// that isn't drawn, so a hidden pane doesn't.
+    pub fn has_keyboard(&self) -> bool {
+        !self.exited()
+            && self
+                .widget
+                .is_some_and(|id| self.ctx.memory(|m| m.has_focus(id)))
+    }
+
+    /// Paste dropped files' paths at the cursor, quoted for the shell and
+    /// not run (shortcuts.rs, `dropped_paths`), as Ghostty and Windows
+    /// Terminal do.
+    pub fn paste_paths(&mut self, paths: &[std::path::PathBuf]) -> Result<()> {
+        let text = shortcuts::dropped_paths(paths.iter().map(|p| p.as_path()), cfg!(windows));
+        if text.is_empty() {
+            return Ok(());
+        }
+        let bracketed = self.terminal.mode(Mode::BRACKETED_PASTE)?;
+        let bytes = shortcuts::encode_paste(&text, bracketed)?;
+        self.terminal.scroll_viewport(ScrollViewport::Bottom);
+        self.pty.write(&bytes);
+        Ok(())
     }
 
     /// The folder the shell last reported (OSC 7, which tai's shell
@@ -486,6 +514,7 @@ impl TerminalPane {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let rect = ui.available_rect_before_wrap();
         let response = ui.allocate_rect(rect, egui::Sense::click_and_drag());
+        self.widget = Some(response.id);
         // Under a dialog (an egui Modal: the close question, the rename
         // box), the terminal neither takes the keyboard nor reads keys:
         // they'd reach the shell unseen. A one-line text box gives up the

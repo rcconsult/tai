@@ -27,6 +27,17 @@ use crate::{placeholders, term::PADDING};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
+/// Whether a file dropped on a terminal is an image the front ends show as
+/// well as paste: the formats both decode (Cargo.toml, `image`), by name,
+/// as tai-gui's answers tell them (answer_images.rs, `shown_markdown`).
+pub fn is_shown_image(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["png", "jpg", "jpeg", "gif", "webp"]
+            .iter()
+            .any(|known| e.eq_ignore_ascii_case(known))
+    })
+}
+
 /// The image store's limit. Without one, the terminal rejects every image.
 const STORAGE_LIMIT: u64 = 64 * 1024 * 1024;
 

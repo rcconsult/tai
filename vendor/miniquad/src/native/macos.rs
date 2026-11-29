@@ -915,9 +915,9 @@ unsafe fn view_base_decl(decl: &mut ClassDecl) {
                 }
 
                 let path = std::path::PathBuf::from(nsstring_to_string(path_nsstring));
-                if let Ok(bytes) = std::fs::read(&path) {
+                // tai: the path only (TAI-PATCHES.md, 11).
+                if path.exists() {
                     d.dropped_files.paths.push(path);
-                    d.dropped_files.bytes.push(bytes);
                 }
             }
 

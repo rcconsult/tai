@@ -355,7 +355,8 @@ pub mod window {
     }
     pub fn dropped_file_count() -> usize {
         let d = native_display().lock().unwrap();
-        d.dropped_files.bytes.len()
+        // tai: native drops keep no bytes (TAI-PATCHES.md, 11).
+        d.dropped_files.paths.len()
     }
     pub fn dropped_file_bytes(index: usize) -> Option<Vec<u8>> {
         let d = native_display().lock().unwrap();
