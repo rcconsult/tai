@@ -2,7 +2,9 @@
 
 - **Status:** Proposed 2026-11-29. Reviewed from the sources by the
   macOS session (appearance detection, winit's theme events, the config
-  folder); its changes are in.
+  folder) and the Linux session (winit's missing theme on Linux, the
+  portal's versions, values and failures, the config folder); their
+  changes are in.
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
 - **Related:** [ADR 0014](0014-shared-terminal-core.md) (one terminal
@@ -31,9 +33,15 @@ What tai has today (main at 0153bed):
   OSC 4/10/11 queries are answered from them by libghostty-vt.
 - **The colour-scheme query** (CSI ? 996 n, mode 2031, which pi turns on)
   is answered with nothing (`src/term/setup.rs`, `on_color_scheme`).
-- **tai-gui's panes** follow the OS's dark or light setting through egui,
-  and its syntax highlighting follows egui's style
-  (`textview.rs`, `CodeTheme::from_style`).
+- **tai-gui's panes** follow the OS's dark or light setting through egui
+  on Windows and macOS (checked live on macOS 12), and its syntax
+  highlighting follows egui's style (`textview.rs`,
+  `CodeTheme::from_style`). **On Linux they don't:** winit 0.30.13 reports
+  no system theme there (`platform_impl/linux/mod.rs`,
+  `ActiveEventLoop::system_theme` returns None, and nothing under
+  `linux/` sends `ThemeChanged`), and eframe 0.36.2 seeds egui only from
+  it, so tai-gui is always egui's fallback, dark (found by the Linux
+  session from the sources).
 - **No config file.** tai reads only environment variables
   (`TAI_FRAME_STATS`, `TAI_GRAPHEME_WIDTH`, `TAI_SIXEL`, …).
 
@@ -71,7 +79,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    `~/Library/Application Support/tai/` on macOS, else `~/.config/tai/`
    there, as Ghostty falls back to XDG (`src/config/file_load.zig` at
    108cacb1); `$XDG_CONFIG_HOME/tai/` or `~/.config/tai/` elsewhere), read
-   by both binaries at start. This
+   by both binaries at start. A relative `XDG_CONFIG_HOME` is ignored, as
+   the XDG spec says; step 1 applies the same rule to tai-gui's state
+   folder (`history.rs`, `state_dir`). This
    record defines its first keys only:
    - `theme = <name>` or `theme = light:<name>,dark:<name>`, as Ghostty;
    - the colour keys above, which override the theme's, as in Ghostty;
@@ -92,17 +102,30 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    Ghostty's 400 can copy the files into `themes/`; tai doesn't ship them.
 
 5. **Light or dark: the OS decides unless told, and both follow it live.**
-   - tai-gui takes the OS setting from egui (`egui::Context::system_theme`,
-     fed by winit's `ThemeChanged`) and follows it live; terminals are
-     re-coloured when it changes.
-   - tai asks the OS in-process at start and again about once a second,
-     which costs a property read: on Windows the registry's
+   - **Windows and macOS.** tai-gui takes the OS setting from egui
+     (`egui::Context::system_theme`, fed by winit's `ThemeChanged`). tai
+     asks the OS in-process at start and again about once a second, which
+     costs a property read: on Windows the registry's
      `AppsUseLightTheme`; on macOS the app's effective appearance
      (`NSApplication.effectiveAppearance` matched against Aqua and
      DarkAqua, as Ghostty does, `macos/Sources/App/AppDelegate.swift` at
      108cacb1), which also covers the Auto appearance, not by running
-     `defaults`, whose missing key in light mode reads as an error; on
-     Linux the freedesktop Settings portal's `color-scheme`, else dark.
+     `defaults`, whose missing key in light mode reads as an error.
+   - **Linux, both binaries**, since winit gives tai-gui nothing there: one
+     shared reader asks the freedesktop Settings portal for
+     `org.freedesktop.appearance` `color-scheme` on a thread of its own,
+     and listens for its `SettingChanged` signal. It calls `ReadOne`
+     (Settings version 2, xdg-desktop-portal 1.15 and later) and falls
+     back to `Read` (version 1, as on Pop!_OS 22.04, whose answer is
+     wrapped twice). 1 is dark; 2 and 0 ("no preference", GNOME's default
+     appearance) are light, as Ghostty reads libadwaita's
+     (`src/apprt/gtk/class/application.zig` at 108cacb1). Only no answer
+     at all (no session bus, no portal, `NotFound`, an error, or no reply
+     within a few hundred milliseconds; a cold portal took over 20 s) is
+     dark. tai-gui applies it with `egui::Context::set_theme`. The D-Bus
+     client is zbus's blocking API, a Linux-only dependency, the first
+     either binary has.
+   - Terminals are re-coloured whenever the mode changes.
    - Both answer the colour-scheme query (CSI ? 996 n) with the mode in
      use, so programs such as pi and Neovim can pick their colours.
 
@@ -124,8 +147,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    1. `src/theme.rs` and the config reader, with unit tests on Ghostty
       theme files; the two bundled themes; tai and tai-gui apply the theme
       at terminal creation. With no config the screen is unchanged.
-   2. Light and dark: the OS setting in both binaries, tai-gui live, and
-      the colour-scheme query answered.
+   2. Light and dark: the OS setting in both binaries, followed live
+      (the Linux portal reader with zbus, shared), and the colour-scheme
+      query answered.
    3. tai-gui's View > Theme and ppxai's `set_theme`.
 
 ## Why this and not the alternatives
@@ -155,8 +179,12 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
 - **A program's own colours may clash with a theme.** Programs that pick
   colours for a dark background look poor on a light one; the
   colour-scheme answer helps only the programs that ask.
-- **Linux desktop detection** relies on the freedesktop portal; without
-  one (some window managers, Xvfb) it falls back to dark.
+- **Linux desktop detection** relies on the freedesktop portal. With no
+  session bus, no portal installed, or no answer in time, it falls back to
+  dark. A desktop's portal can also be broken while the desktop is fine
+  (seen on the Linux host: a restarted portal with no backend answers
+  `NotFound` while GNOME says prefer-dark); `window-theme` in the config
+  overrides it.
 
 ## Triggers to revisit
 
