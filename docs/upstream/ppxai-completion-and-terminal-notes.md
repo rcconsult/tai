@@ -6,6 +6,11 @@ and while the Linux and macOS sessions checked ADR 0013 on tai-gui
 /edit's create prompt ends the command". Items 1 and 2 affect the web app
 too.
 
+**Status (2026-11-29):** items 1, 2 and 4 are in ppxai `feature/v1.19.5` at
+`b47c57c9`, "feat(completion,sessions): @ completion inserts the path; GET
+/sessions/current/messages". tai-gui dropped its item 1 workaround and shows
+a restored conversation's turns from the item 4 route. Item 3 is open.
+
 ## 1. An `@file` suggestion inserts the file's name, not its path
 
 `engine/completion.py`, `_complete_at_query`, builds each file item as:
@@ -28,10 +33,9 @@ and the injector's pattern (`engine/context.py`, `FILE_PATTERNS`,
 **Asked for:** `"text": "@" + path.relative_to(root).as_posix()`, keeping
 `display` as the name and `description` as the path.
 
-tai-gui works around it now: for a `file_ref` item it inserts `@` plus the
-description with forward slashes (`src/bin/tai-gui/ppxai.rs`,
-`Completion::parse_list`). It would drop the workaround once ppxai sends the
-path.
+tai-gui worked around it, inserting `@` plus the description with forward
+slashes, until ppxai sent the path (`b47c57c9`); now it inserts `text` as
+ppxai writes it, `@"..."` included.
 
 ## 2. `@` completion finds nested files only by luck on a big repo
 
@@ -86,5 +90,6 @@ wants to show the old turns, as a conversation does after a restart.
 them: `[{role, text, attachments?: [{name, kind}], model?, created_at?}]`,
 with tool and system messages left out or flagged, and `text` from
 `Message.text_content()`, so multimodal parts aren't sent back. tai-gui
-would call it after a restore or a load and render the turns above the
-"restored" line; until then it shows only that line.
+calls it after a restore or a load and shows the turns below the
+"restored" line; with a ppxai without the route (404) it says the model has
+the earlier conversation.
