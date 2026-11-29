@@ -1923,6 +1923,10 @@ impl ChatPane {
                         if ui
                             .add_enabled(!file.file_id.is_empty(), egui::Button::new(&file.name))
                             .on_hover_text("Show it")
+                            // ppxai keeps a copy of images and documents,
+                            // not of text it read in (as the web app's
+                            // badge, which shows only a file with an id).
+                            .on_disabled_hover_text("ppxai keeps no copy of this file to show")
                             .clicked()
                         {
                             preview = Some(file.clone());
