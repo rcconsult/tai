@@ -419,7 +419,8 @@ impl TerminalPane {
     }
 
     /// End the shell, off the UI thread: on Unix, dropping a running child
-    /// sends SIGHUP and waits up to a second for it (`pty_unix.rs`).
+    /// sends SIGHUP to it and the job in front of it and waits up to a
+    /// second for them (`pty_unix.rs`).
     pub fn close(mut self) {
         // What's left in the pane's place: a child already reaped, which
         // dropping leaves alone.
@@ -1396,6 +1397,149 @@ mod tests {
             assert_eq!(tenth, 72.0);
         } else {
             assert!((tenth - 7.2).abs() < 1e-4);
+        }
+    }
+
+    /// Closing a terminal ends the command running in it, not only its
+    /// shell, in either order of dropping the pty and the child (tai-gui
+    /// drops the pty first, tai the child). On Unix the command ignores
+    /// SIGHUP, which a shell's SIGHUP to its jobs leaves running; on
+    /// Windows, closing the pseudo console ends it.
+    #[test]
+    fn closing_a_terminal_ends_its_command() {
+        use std::time::{Duration, Instant};
+        let dims = Dimensions {
+            width: 800.0,
+            height: 600.0,
+            cell_width: 8.0,
+            cell_height: 16.0,
+            baseline: 12.0,
+            font_size: 12,
+            dpi_scale: 1.0,
+        };
+        for pty_first in [true, false] {
+            let dir =
+                std::env::temp_dir().join(format!("tai-close-{}-{pty_first}", std::process::id()));
+            _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let marker = dir.join("pid");
+            let (pty, child) = crate::pty::Pty::new(dims, Some(&dir)).unwrap();
+            pty.write(command_writing_its_pid(&marker).as_bytes());
+            let start = Instant::now();
+            let pid = loop {
+                // ConPTY asks where the cursor is before the shell runs.
+                let mut asked = false;
+                pty.read(
+                    &mut |b| asked |= b.windows(4).any(|w| w == b"\x1b[6n"),
+                    Instant::now() + Duration::from_millis(20),
+                )
+                .unwrap();
+                if asked {
+                    pty.reply(b"\x1b[1;1R");
+                }
+                if let Some(pid) = std::fs::read_to_string(&marker)
+                    .ok()
+                    .and_then(|s| s.trim().parse::<u32>().ok())
+                {
+                    break pid;
+                }
+                assert!(start.elapsed() < Duration::from_secs(30), "no pid");
+                std::thread::sleep(Duration::from_millis(50));
+            };
+            assert!(process_alive(pid));
+            if pty_first {
+                drop(pty);
+                drop(child);
+            } else {
+                drop(child);
+                drop(pty);
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while process_alive(pid) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let survived = process_alive(pid);
+            _ = std::fs::remove_dir_all(&dir);
+            assert!(
+                !survived,
+                "pid {pid} outlived its terminal (pty first: {pty_first})"
+            );
+        }
+    }
+
+    /// A line for the shell that runs a command which writes its pid to
+    /// `marker`, ignores SIGHUP and sleeps.
+    #[cfg(unix)]
+    fn command_writing_its_pid(marker: &std::path::Path) -> String {
+        format!(
+            "sh -c 'trap \"\" HUP; echo $$ > {}; exec sleep 300'\r",
+            marker.display()
+        )
+    }
+
+    /// Windows PowerShell, which every Windows has, writes its pid and
+    /// sleeps; encoded, so pwsh and cmd both take it unquoted.
+    #[cfg(windows)]
+    fn command_writing_its_pid(marker: &std::path::Path) -> String {
+        let script = format!(
+            "$PID | Set-Content -Path '{}'; Start-Sleep 300",
+            marker.display()
+        );
+        let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        format!("powershell -NoProfile -EncodedCommand {}\r", base64(&utf16))
+    }
+
+    #[cfg(windows)]
+    fn base64(bytes: &[u8]) -> String {
+        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in bytes.chunks(3) {
+            let n = (u32::from(c[0]) << 16)
+                | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+                | u32::from(*c.get(2).unwrap_or(&0));
+            for i in 0..4 {
+                if i <= c.len() {
+                    out.push(A[(n >> (18 - 6 * i) & 63) as usize] as char);
+                } else {
+                    out.push('=');
+                }
+            }
+        }
+        out
+    }
+
+    /// A zombie counts, until it's reaped.
+    #[cfg(unix)]
+    fn process_alive(pid: u32) -> bool {
+        nix::sys::signal::kill(nix::unistd::Pid::from_raw(pid as i32), None).is_ok()
+    }
+
+    #[cfg(windows)]
+    fn process_alive(pid: u32) -> bool {
+        use windows_sys::Win32::{
+            Foundation::{CloseHandle, WAIT_TIMEOUT},
+            System::Threading::{
+                OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+                WaitForSingleObject,
+            },
+        };
+        // SAFETY: OpenProcess takes flags and a pid; the handle is closed
+        // below.
+        let h = unsafe {
+            OpenProcess(
+                PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE,
+                0,
+                pid,
+            )
+        };
+        if h.is_null() {
+            return false;
+        }
+        // SAFETY: h is the open handle from above, closed once.
+        unsafe {
+            let running = WaitForSingleObject(h, 0) == WAIT_TIMEOUT;
+            CloseHandle(h);
+            running
         }
     }
 }
