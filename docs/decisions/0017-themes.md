@@ -1,6 +1,8 @@
 # ADR 0017: Themes for tai and tai-gui, in Ghostty's format, with light and dark
 
-- **Status:** Proposed 2026-11-29.
+- **Status:** Proposed 2026-11-29. Reviewed from the sources by the
+  macOS session (appearance detection, winit's theme events, the config
+  folder); its changes are in.
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
 - **Related:** [ADR 0014](0014-shared-terminal-core.md) (one terminal
@@ -66,8 +68,10 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
 
 3. **A config file, in the same syntax.** `config` in tai's per-user
    config folder (`%APPDATA%\tai\` on Windows,
-   `~/Library/Application Support/tai/` on macOS, `$XDG_CONFIG_HOME/tai/`
-   or `~/.config/tai/` elsewhere), read by both binaries at start. This
+   `~/Library/Application Support/tai/` on macOS, else `~/.config/tai/`
+   there, as Ghostty falls back to XDG (`src/config/file_load.zig` at
+   108cacb1); `$XDG_CONFIG_HOME/tai/` or `~/.config/tai/` elsewhere), read
+   by both binaries at start. This
    record defines its first keys only:
    - `theme = <name>` or `theme = light:<name>,dark:<name>`, as Ghostty;
    - the colour keys above, which override the theme's, as in Ghostty;
@@ -87,19 +91,29 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    light,dark:tai dark` under `window-theme = system`. Users who want
    Ghostty's 400 can copy the files into `themes/`; tai doesn't ship them.
 
-5. **Light or dark: the OS decides unless told.**
-   - tai-gui takes the OS setting from egui (`egui::Context::system_theme`)
-     and follows it live; terminals are re-coloured when it changes.
-   - tai asks the OS once at start (the Windows registry's
-     `AppsUseLightTheme`; macOS `AppleInterfaceStyle`; on Linux the
-     freedesktop portal's `color-scheme`, else dark). It doesn't follow a
-     change while running (see Triggers).
+5. **Light or dark: the OS decides unless told, and both follow it live.**
+   - tai-gui takes the OS setting from egui (`egui::Context::system_theme`,
+     fed by winit's `ThemeChanged`) and follows it live; terminals are
+     re-coloured when it changes.
+   - tai asks the OS in-process at start and again about once a second,
+     which costs a property read: on Windows the registry's
+     `AppsUseLightTheme`; on macOS the app's effective appearance
+     (`NSApplication.effectiveAppearance` matched against Aqua and
+     DarkAqua, as Ghostty does, `macos/Sources/App/AppDelegate.swift` at
+     108cacb1), which also covers the Auto appearance, not by running
+     `defaults`, whose missing key in light mode reads as an error; on
+     Linux the freedesktop Settings portal's `color-scheme`, else dark.
    - Both answer the colour-scheme query (CSI ? 996 n) with the mode in
      use, so programs such as pi and Neovim can pick their colours.
 
 6. **tai-gui's switch.** View > Theme offers System, Light and Dark,
    which set `window-theme` for the running app (not written to the
-   config). ppxai's `set_theme` with `dark`, `light` or `system` does the
+   config). The window's own appearance follows through egui's
+   `ViewportCommand::SetTheme`; System sends `SystemDefault`, which clears
+   it, because winit stops reporting the OS's changes to a window that has
+   its own appearance (winit 0.30.13,
+   `src/platform_impl/macos/window_delegate.rs`, the `ThemeChanged`
+   handler). ppxai's `set_theme` with `dark`, `light` or `system` does the
    same, as the web app takes it; ppxai's other theme names (`standard`,
    `nord`, `matrix`, `tron-legacy`: its Rich TUI's colour sets,
    `ppxai/rich/themes.py`) get a note that tai-gui has light, dark and
@@ -135,9 +149,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
 
 ## Accepted risks
 
-- **tai doesn't follow an OS theme change while running**; it needs a
-  restart, where tai-gui follows live. macroquad has no theme event, and
-  polling the OS each frame would cost more than it's worth for now.
+- **tai notices an OS theme change up to a second late**, by asking the
+  OS about once a second, where tai-gui hears of it at once. macroquad has
+  no theme event.
 - **A program's own colours may clash with a theme.** Programs that pick
   colours for a dark background look poor on a light one; the
   colour-scheme answer helps only the programs that ask.
@@ -149,7 +163,7 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
 - Users ask for more config keys (fonts, keybindings): extend the config
   file in a new record, in Ghostty's terms.
 - macroquad or miniquad gains a theme-change event, or tai moves off
-  macroquad: follow the OS live in tai too.
+  macroquad: take the event instead of asking once a second.
 - ppxai sends colours with `set_theme`, or its web app gains themes beyond
   light and dark: map them.
 - Users want Ghostty's bundled themes in tai: bundle them as Ghostty does,
