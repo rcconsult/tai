@@ -300,7 +300,7 @@ impl RunsPane {
                         view.shown = Some((run.status.clone(), reply));
                     }
                     if let Some((_, reply)) = &view.shown {
-                        show_reply(ui, markdown, images, 0, reply, false);
+                        show_reply(ui, markdown, images, 0, reply, false, false);
                     }
                 } else if run.ended() {
                     let why = run

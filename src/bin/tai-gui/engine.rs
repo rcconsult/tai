@@ -83,6 +83,27 @@ impl Link {
         Ok((status, body))
     }
 
+    /// GET `path` with tai's bearer: the status and the body's bytes, at
+    /// most `limit` of them.
+    pub fn get_bytes(&self, path: &str, limit: u64) -> Result<(u16, Vec<u8>), String> {
+        let mut request = self
+            .agent
+            .get(format!("{}{path}", self.base))
+            .header("Authorization", format!("Bearer {}", self.token));
+        if let Some(slot) = &self.slot {
+            request = request.header("X-Session-Id", slot);
+        }
+        let mut response = request.call().map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let body = response
+            .body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_vec()
+            .map_err(|e| e.to_string())?;
+        Ok((status, body))
+    }
+
     /// POST `body` as JSON to `path` with tai's bearer, waiting up to
     /// `timeout` for the answer: the status and the body.
     pub fn post_json(

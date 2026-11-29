@@ -261,6 +261,18 @@ pub struct ChatPane {
     folder_stale: bool,
     /// How full the conversation's context is; None until ppxai says.
     context: Option<ppxai::ContextInfo>,
+    /// The session's tokens and cost, as the web app's usage badge.
+    usage: Option<ppxai::Usage>,
+    /// Tool steps start open (the web app's Verbose Tools).
+    verbose: bool,
+    debug_log: bool,
+    /// The active `/v1/agent` runs, as the web app's background badge.
+    background: Vec<ppxai::BackgroundRun>,
+    /// When ppxai's state was last read for them.
+    background_polled: Option<Instant>,
+    /// The files attached to the conversation, as the web app's "N in
+    /// context" badge.
+    in_context: Vec<ppxai::ContextAttachment>,
     /// The conversation changed: ask how full it is again.
     context_stale: bool,
     /// Calls in flight whose answers the pane shows.
@@ -327,6 +339,10 @@ struct Live {
     /// the answer: `stream_end` brings the answer's text without them, as
     /// the web app's `_streamInlineImages` works around.
     displayed: String,
+    /// Other files the `display_file` tool showed, for `/show` to open in
+    /// a viewer tab once the answer ends, as the web app opens them in its
+    /// right-hand panel (`displayFileFromEvent`).
+    to_show: Vec<String>,
     /// State changes the pane hasn't taken yet.
     state: ppxai::StateSync,
 }
@@ -420,9 +436,10 @@ impl Live {
                     self.displayed.push_str(&markdown);
                     self.reply.text.push_str(&markdown);
                 }
-                None => self.reply.notes.push(format!(
-                    "ppxai showed {path}; tai-gui shows only images so far."
-                )),
+                None => {
+                    self.reply.notes.push(format!("Showed {path}"));
+                    self.to_show.push(path);
+                }
             },
         }
     }
@@ -499,8 +516,16 @@ enum Done {
     Folder(Result<String, String>, bool),
     Roster(Result<ppxai::Roster, String>),
     Context(Result<ppxai::ContextInfo, String>),
+    Usage(Result<ppxai::Usage, String>),
+    Verbose(Result<bool, String>),
+    DebugLog(Result<(bool, Option<String>), String>),
+    /// An attached file fetched to show: where it was saved, and its kind.
+    Attached(Result<(std::path::PathBuf, String), String>),
     /// A slash command, by its roster name.
-    Command(String, Result<Box<ppxai::CommandOutcome>, String>),
+    /// A command's name and outcome, and whether it runs quietly: its
+    /// result opens what it shows, with nothing in the transcript but a
+    /// failure.
+    Command(String, Result<Box<ppxai::CommandOutcome>, String>, bool),
     /// A consent answer, an interrupt: shown only when it fails.
     Sent(Result<(), String>),
     /// The slot kept alive (ADR 0016): shown only in the log when it fails.
@@ -1031,6 +1056,12 @@ impl ChatPane {
             folder_focus: false,
             folder_stale: false,
             context: None,
+            usage: None,
+            verbose: false,
+            debug_log: false,
+            background: Vec::new(),
+            background_polled: None,
+            in_context: Vec::new(),
             context_stale: false,
             jobs: Vec::new(),
             roster: None,
@@ -1144,6 +1175,21 @@ impl ChatPane {
                 Done::Folder(asked.working_dir().map(Option::unwrap_or_default), false)
             });
         }
+        // While runs are active, their count follows them: ppxai reports
+        // them only inside a stream or a command's answer, so a run
+        // collected or ended in the Preview pane kept the badge (found on
+        // macOS).
+        if !self.background.is_empty() {
+            if self
+                .background_polled
+                .is_none_or(|at| at.elapsed() >= BACKGROUND_POLL)
+                && let Some(asked) = client.clone()
+            {
+                self.background_polled = Some(Instant::now());
+                self.job(ctx, "chat-state", move || Done::State(asked.state()));
+            }
+            ctx.request_repaint_after(BACKGROUND_POLL);
+        }
         if self.context_stale
             && let Some(asked) = client.clone()
         {
@@ -1151,6 +1197,14 @@ impl ChatPane {
             self.job(ctx, "chat-context", move || {
                 Done::Context(asked.context_info())
             });
+            if let Some(asked) = self.client.clone() {
+                self.job(ctx, "chat-usage", move || Done::Usage(asked.usage()));
+            }
+            // The background runs and attached files, which ppxai reports
+            // only inside a stream or a command's answer otherwise.
+            if let Some(asked) = self.client.clone() {
+                self.job(ctx, "chat-state", move || Done::State(asked.state()));
+            }
             if let Some(asked) = self.client.clone() {
                 self.job(ctx, "chat-context-files", move || {
                     Done::ContextFiles(asked.context_files())
@@ -1383,6 +1437,7 @@ impl ChatPane {
                                     n,
                                     reply,
                                     false,
+                                    self.verbose,
                                 );
                             }
                             Entry::Note(text) => {
@@ -1475,7 +1530,15 @@ impl ChatPane {
                     if let Some(turn) = &mut self.turn {
                         let (reply, activity, stopping) = turn.view(ui.ctx(), &mut self.fonts);
                         let n = self.entries.len();
-                        show_reply(ui, &mut self.markdown, &mut self.images, n, &reply, true);
+                        show_reply(
+                            ui,
+                            &mut self.markdown,
+                            &mut self.images,
+                            n,
+                            &reply,
+                            true,
+                            self.verbose,
+                        );
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             ui.spinner();
@@ -1572,6 +1635,8 @@ impl ChatPane {
             // since egui's fonts have no ⋮ on Linux (found there).
             let mut picked = None;
             let mut reload_config = false;
+            let mut set_verbose = None;
+            let mut set_debug = None;
             ui.add_enabled_ui(!busy, |ui| {
                 ui.menu_button("More…", |ui| {
                     // ppxai saves a checkpoint only for agent-mode tasks
@@ -1600,6 +1665,24 @@ impl ChatPane {
                             ui.close();
                         }
                     }
+                    let mut verbose = self.verbose;
+                    if ui
+                        .checkbox(&mut verbose, "Verbose tool output")
+                        .on_hover_text("Show tool calls opened, with their full output")
+                        .changed()
+                    {
+                        set_verbose = Some(verbose);
+                        ui.close();
+                    }
+                    let mut debug = self.debug_log;
+                    if ui
+                        .checkbox(&mut debug, "Debug log")
+                        .on_hover_text("Write ppxai's debug log to a file")
+                        .changed()
+                    {
+                        set_debug = Some(debug);
+                        ui.close();
+                    }
                     if ui
                         .button("Reload the config")
                         .on_hover_text(
@@ -1616,6 +1699,22 @@ impl ChatPane {
             });
             if let Some(command) = picked {
                 self.submit(command.into(), client.clone(), ui.ctx());
+            }
+            if let Some(on) = set_verbose {
+                let asked = client.clone();
+                self.job(ui.ctx(), "chat-verbose", move || {
+                    Done::Verbose(
+                        asked
+                            .set_tool_config("verbose", if on { "on" } else { "off" })
+                            .map(|()| on),
+                    )
+                });
+            }
+            if let Some(on) = set_debug {
+                let asked = client.clone();
+                self.job(ui.ctx(), "chat-debug-log", move || {
+                    Done::DebugLog(asked.set_debug_log(on))
+                });
             }
             if reload_config {
                 let asked = client.clone();
@@ -1731,6 +1830,25 @@ impl ChatPane {
                     if let Some(info) = &self.context {
                         context_meter(ui, info);
                     }
+                    if let Some(usage) = &self.usage {
+                        ui.weak(usage.label()).on_hover_text(usage.tip());
+                    }
+                    // As the web app's background badge: the count, and
+                    // the tasks on hover.
+                    if !self.background.is_empty() {
+                        let n = self.background.len();
+                        let tasks: Vec<String> = self
+                            .background
+                            .iter()
+                            .map(|r| truncate(&r.task, 60))
+                            .collect();
+                        ui.weak(if n == 1 {
+                            "1 agent".to_string()
+                        } else {
+                            format!("{n} agents")
+                        })
+                        .on_hover_text(format!("Background agents:\n{}", tasks.join("\n")));
+                    }
                     if let Some(files) = &self.context_files {
                         context_files(ui, files);
                     }
@@ -1807,7 +1925,39 @@ impl ChatPane {
     fn attachment_row(&mut self, ui: &mut egui::Ui) {
         let mut dropped = None;
         let mut pick = false;
+        let mut preview = None;
         ui.horizontal_wrapped(|ui| {
+            // As the web app's "N in context" badge: the files already
+            // attached to the conversation; one picked is shown.
+            if !self.in_context.is_empty() {
+                let names: Vec<&str> = self.in_context.iter().map(|f| f.name.as_str()).collect();
+                let mut label = format!(
+                    "📎 {} in context: {}",
+                    names.len(),
+                    names.iter().take(3).copied().collect::<Vec<_>>().join(", ")
+                );
+                if names.len() > 3 {
+                    label.push_str(&format!(", +{}", names.len() - 3));
+                }
+                ui.menu_button(label, |ui| {
+                    for file in &self.in_context {
+                        if ui
+                            .add_enabled(!file.file_id.is_empty(), egui::Button::new(&file.name))
+                            .on_hover_text("Show it")
+                            // ppxai keeps a copy of images and documents,
+                            // not of text it read in (as the web app's
+                            // badge, which shows only a file with an id).
+                            .on_disabled_hover_text("ppxai keeps no copy of this file to show")
+                            .clicked()
+                        {
+                            preview = Some(file.clone());
+                            ui.close();
+                        }
+                    }
+                })
+                .response
+                .on_hover_text("Files attached to this conversation");
+            }
             pick = ui
                 .small_button("📎 Attach…")
                 .on_hover_text("Attach files to the next message; you can also drop or paste them")
@@ -1833,6 +1983,13 @@ impl ChatPane {
                 }
             }
         });
+        if let Some(file) = preview
+            && let Some(client) = self.client.clone()
+        {
+            self.job(ui.ctx(), "chat-attached-file", move || {
+                Done::Attached(fetch_attached(&client, &file))
+            });
+        }
         if let Some(n) = dropped {
             self.attachments.remove(n);
         }
@@ -1994,7 +2151,7 @@ impl ChatPane {
                 self.running = true;
                 self.job(ctx, "chat-command", move || {
                     let outcome = client.command(&name, &args).map(Box::new);
-                    Done::Command(name, outcome)
+                    Done::Command(name, outcome, false)
                 });
             }
         }
@@ -2437,6 +2594,7 @@ impl ChatPane {
     /// `/model` can switch the model. `say` adds a line for a folder
     /// change; a command's result says it already.
     fn apply_state(&mut self, state: ppxai::StateSync, ctx: &egui::Context, say: bool) {
+        self.take_extras(&state);
         if let Some(path) = state.working_dir
             && self.folder.as_ref() != Some(&path)
         {
@@ -2459,6 +2617,23 @@ impl ChatPane {
         }
         if let Some(client) = &self.client {
             self.picker.sync(client, ctx, state.provider, state.model);
+        }
+    }
+
+    /// What `state` says of the toggles, the background runs and the
+    /// attached files.
+    fn take_extras(&mut self, state: &ppxai::StateSync) {
+        if let Some(on) = state.tools_verbose {
+            self.verbose = on;
+        }
+        if let Some(on) = state.debug_log {
+            self.debug_log = on;
+        }
+        if let Some(runs) = &state.background {
+            self.background = runs.clone();
+        }
+        if let Some(files) = &state.attachments {
+            self.in_context = files.clone();
         }
     }
 
@@ -2497,6 +2672,8 @@ impl ChatPane {
                     if let Some(client) = self.client.clone() {
                         self.opened.push(crate::runs::Open { id, client });
                     }
+                    // The background badge counts it.
+                    self.context_stale = true;
                 }
                 Done::RunStarted(_, Err(why)) => self
                     .entries
@@ -2521,6 +2698,8 @@ impl ChatPane {
                 Done::Context(Ok(info)) => self.context = Some(info),
                 // The meter is a hint: it stays as it was.
                 Done::Context(Err(why)) => tracing::warn!("chat: context info: {why}"),
+                Done::Usage(Ok(usage)) => self.usage = Some(usage),
+                Done::Usage(Err(why)) => tracing::warn!("chat: usage: {why}"),
                 Done::KeptAlive(Ok(_)) => {}
                 Done::Picked(paths) => self.attach_paths(paths),
                 Done::ContextFiles(Ok(files)) => self.context_files = Some(files),
@@ -2576,7 +2755,52 @@ impl ChatPane {
                 // pickers load themselves when the chat starts, and the
                 // model picker, synced before its providers arrive, would
                 // load its models over the providers' load.
-                Done::State(Ok(state)) => self.vision = state.vision.or(self.vision),
+                Done::State(Ok(state)) => {
+                    self.vision = state.vision.or(self.vision);
+                    self.take_extras(&state);
+                }
+                Done::Verbose(Ok(on)) => {
+                    self.verbose = on;
+                    let state = if on { "on" } else { "off" };
+                    self.entries
+                        .push(Entry::Note(format!("Verbose tool output {state}")));
+                }
+                Done::DebugLog(Ok((on, file))) => {
+                    self.debug_log = on;
+                    let state = if on { "on" } else { "off" };
+                    self.entries.push(Entry::Note(match file {
+                        Some(file) if on => format!("Debug log {state}: {file}"),
+                        _ => format!("Debug log {state}"),
+                    }));
+                }
+                Done::Verbose(Err(why)) | Done::DebugLog(Err(why)) => {
+                    self.entries.push(Entry::Error(why))
+                }
+                // An attached file, saved where tai keeps them: an image or
+                // a PDF in its tab, text in a viewer, anything else in the
+                // system's app.
+                Done::Attached(Ok((path, kind))) => {
+                    let shown = path.to_string_lossy().into_owned();
+                    match kind.as_str() {
+                        "image" => self.images.request_open(&shown),
+                        "pdf" => self
+                            .viewers
+                            .push(crate::textview::TextFile::pdf(&shown, ctx)),
+                        _ => match std::fs::read_to_string(&path) {
+                            Ok(text) => self
+                                .viewers
+                                .push(crate::textview::TextFile::new(&shown, &text, None)),
+                            Err(_) => {
+                                if let Err(why) = crate::opener::open(&path) {
+                                    self.entries.push(Entry::Error(why));
+                                }
+                            }
+                        },
+                    }
+                }
+                Done::Attached(Err(why)) => self.entries.push(Entry::Error(format!(
+                    "The attached file can't be shown: {why}"
+                ))),
                 Done::State(Err(why)) => tracing::warn!("chat: state: {why}"),
                 Done::Completed(before, Ok(items)) => {
                     if self.asked.as_ref() == Some(&before) {
@@ -2607,7 +2831,7 @@ impl ChatPane {
                     self.entries
                         .push(Entry::Error(format!("Working directory: {why}")));
                 }
-                Done::Command(name, outcome) => {
+                Done::Command(name, outcome, quiet) => {
                     self.running = false;
                     self.folder_stale = true;
                     self.context_stale = true;
@@ -2734,6 +2958,8 @@ impl ChatPane {
                             }
                             if outcome.error {
                                 self.entries.push(Entry::Failed(outcome.markdown));
+                            } else if quiet {
+                                // What it showed is open; the answer said so.
                             } else if let Some(path) = viewed {
                                 self.entries.push(Entry::Note(format!("Showing {path}")));
                             } else if !outcome.markdown.is_empty() {
@@ -2778,7 +3004,7 @@ impl ChatPane {
         let Some(turn) = &self.turn else {
             return;
         };
-        let Some(live) = turn
+        let Some(mut live) = turn
             .live
             .lock()
             .ok()
@@ -2787,6 +3013,7 @@ impl ChatPane {
         else {
             return;
         };
+        let to_show = std::mem::take(&mut live.to_show);
         let stopped = turn.stop.load(Ordering::Relaxed);
         self.turn = None;
         self.context_stale = true;
@@ -2797,6 +3024,18 @@ impl ChatPane {
                 self.fonts.cover(ctx, &text);
             }
             self.entries.push(entry);
+        }
+        // The files the model showed, in the viewers `/show` opens, now
+        // that the turn is over; quietly, as the web app opens them, since
+        // the answer's "Showed" line says so already.
+        if let Some(client) = self.client.clone() {
+            for path in to_show {
+                let asked = client.clone();
+                self.job(ctx, "chat-show", move || {
+                    let outcome = asked.command("show", &path).map(Box::new);
+                    Done::Command("show".into(), outcome, true)
+                });
+            }
         }
     }
 }
@@ -2953,6 +3192,7 @@ pub fn show_reply(
     n: usize,
     reply: &Reply,
     live: bool,
+    verbose: bool,
 ) {
     ui.add_space(4.0);
     ui.push_id(n, |ui| {
@@ -2974,6 +3214,7 @@ pub fn show_reply(
         if !reply.tools.is_empty() {
             egui::CollapsingHeader::new(tool_summary(&reply.tools))
                 .id_salt("tools")
+                .default_open(verbose)
                 .show(ui, |ui| {
                     for (i, step) in reply.tools.iter().enumerate() {
                         let verb = match step.kind {
@@ -3038,10 +3279,96 @@ pub fn show_reply(
         for note in &reply.notes {
             ui.weak(note);
         }
-        if !reply.meta.is_empty() {
-            ui.weak(&reply.meta);
-        }
+        ui.horizontal(|ui| {
+            if !reply.meta.is_empty() {
+                ui.weak(&reply.meta);
+            }
+            if !live && !reply.text.is_empty() {
+                copy_button(ui, &reply.text);
+            }
+        });
     });
+}
+
+/// Fetch an attached file into tai's own per-user folder, under its id,
+/// to show it: where it went, and its kind. Not the system's temporary
+/// folder, which other users share on Unix, where one could plant a link
+/// at a name tai would write to; the file is made anew each time, without
+/// following a link (owner-only on Unix).
+fn fetch_attached(
+    client: &ppxai::Client,
+    file: &ppxai::ContextAttachment,
+) -> Result<(std::path::PathBuf, String), String> {
+    let bytes = client.attached_file(&file.file_id)?;
+    // Only the name's last part, so a name can't lead elsewhere.
+    let name = Path::new(&file.name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "file".into());
+    let id: String = file
+        .file_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    let dir = crate::history::state_dir()
+        .ok_or("there's no folder for tai's files (no HOME or APPDATA)")?
+        .join("attachments")
+        .join(if id.is_empty() { "file".into() } else { id });
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(name);
+    // A file or link from before goes; remove_file removes a link itself.
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.to_string()),
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(nix::libc::O_NOFOLLOW);
+    }
+    std::io::Write::write_all(&mut options.open(&path).map_err(|e| e.to_string())?, &bytes)
+        .map_err(|e| e.to_string())?;
+    let kind = if file.kind == "file" && file.media_type == "application/pdf" {
+        "pdf".to_string()
+    } else {
+        file.kind.clone()
+    };
+    Ok((path, kind))
+}
+
+/// How often ppxai's state is read while runs are active.
+const BACKGROUND_POLL: Duration = Duration::from_secs(5);
+
+/// How long "Copied" stays after a copy.
+const COPIED_FOR: f64 = 1.5;
+
+/// The web app's copy button on an answer (`app.js`, the message's copy
+/// button): the answer's Markdown to the clipboard, then "Copied" for a
+/// moment.
+fn copy_button(ui: &mut egui::Ui, text: &str) {
+    let id = ui.id().with("copied");
+    let now = ui.input(|i| i.time);
+    let copied_at = ui.ctx().data(|d| d.get_temp::<f64>(id));
+    if copied_at.is_some_and(|t| now - t < COPIED_FOR) {
+        ui.weak("Copied");
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f64(COPIED_FOR));
+    } else if ui
+        .small_button("Copy")
+        .on_hover_text("Copy the answer as Markdown")
+        .clicked()
+    {
+        ui.ctx().copy_text(text.to_string());
+        ui.ctx().data_mut(|d| d.insert_temp(id, now));
+    }
 }
 
 /// "3 tool steps: read_file, edit_file", with ✗ after a tool that failed.
