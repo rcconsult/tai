@@ -270,8 +270,6 @@ pub struct ChatPane {
     background: Vec<ppxai::BackgroundRun>,
     /// When ppxai's state was last read for them.
     background_polled: Option<Instant>,
-    /// Until when the state is read for a run just started.
-    background_watch: Option<Instant>,
     /// The files attached to the conversation, as the web app's "N in
     /// context" badge.
     in_context: Vec<ppxai::ContextAttachment>,
@@ -1063,7 +1061,6 @@ impl ChatPane {
             debug_log: false,
             background: Vec::new(),
             background_polled: None,
-            background_watch: None,
             in_context: Vec::new(),
             context_stale: false,
             jobs: Vec::new(),
@@ -1182,12 +1179,7 @@ impl ChatPane {
         // them only inside a stream or a command's answer, so a run
         // collected or ended in the Preview pane kept the badge (found on
         // macOS).
-        // And for a while after a run starts, in case the first read came
-        // before ppxai listed it (seen on Windows).
-        let starting = self
-            .background_watch
-            .is_some_and(|until| Instant::now() < until);
-        if !self.background.is_empty() || starting {
+        if !self.background.is_empty() {
             if self
                 .background_polled
                 .is_none_or(|at| at.elapsed() >= BACKGROUND_POLL)
@@ -2682,7 +2674,6 @@ impl ChatPane {
                     }
                     // The background badge counts it.
                     self.context_stale = true;
-                    self.background_watch = Some(Instant::now() + BACKGROUND_WATCH);
                 }
                 Done::RunStarted(_, Err(why)) => self
                     .entries
@@ -3355,10 +3346,6 @@ fn fetch_attached(
 
 /// How often ppxai's state is read while runs are active.
 const BACKGROUND_POLL: Duration = Duration::from_secs(5);
-
-/// How long the state is read for a run just started, before the badge
-/// has counted it.
-const BACKGROUND_WATCH: Duration = Duration::from_secs(30);
 
 /// How long "Copied" stays after a copy.
 const COPIED_FOR: f64 = 1.5;
