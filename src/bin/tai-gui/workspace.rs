@@ -34,6 +34,9 @@ pub struct Workspace {
     pub images: Vec<std::path::PathBuf>,
     /// The text files `/show` opened, which `Tab::Text` indexes.
     pub texts: Vec<textview::TextFile>,
+    /// A tab bar was scrolled to its end for a new tab, which egui_dock
+    /// settles only while drawing it: the frame is drawn again.
+    pub scrolled: bool,
 }
 
 impl Workspace {
@@ -54,6 +57,30 @@ impl Workspace {
             files: files::FilesPane::default(),
             images: Vec::new(),
             texts: Vec::new(),
+            scrolled: false,
+        }
+    }
+
+    /// Add `tab` at the end of the stack at `at`, or of the first stack
+    /// when `at` has gone, with its tab bar scrolled to the end, so a new
+    /// tab past the bar's right edge is in view (found on Linux).
+    fn append(&mut self, at: Option<egui_dock::NodePath>, tab: Tab) {
+        match at.and_then(|path| self.dock.leaf_mut(path).ok()) {
+            Some(leaf) => leaf.append_tab(tab),
+            None => self.dock.push_to_first_leaf(tab),
+        }
+        let Some(path) = self.dock.find_tab(&tab) else {
+            return;
+        };
+        let node = egui_dock::NodePath {
+            surface: path.surface,
+            node: path.node,
+        };
+        if let Ok(leaf) = self.dock.leaf_mut(node) {
+            // Past any overflow; egui_dock clamps it to the bar's end
+            // (`tab_bar_scroll`), after laying the tabs out with it.
+            leaf.scroll = -1.0e6;
+            self.scrolled = true;
         }
     }
 
@@ -76,10 +103,7 @@ impl Workspace {
                     node: p.node,
                 })
                 .or(self.terminal_place);
-            match beside.and_then(|path| self.dock.leaf_mut(path).ok()) {
-                Some(leaf) => leaf.append_tab(tab),
-                None => self.dock.push_to_first_leaf(tab),
-            }
+            self.append(beside, tab);
         }
         self.reveal(tab);
         if let Some(path) = self.dock.find_tab(&tab) {
@@ -132,10 +156,7 @@ impl Workspace {
                     node: p.node,
                 })
                 .or_else(|| self.last_place.get(&Tab::Preview).copied());
-            match preview.and_then(|path| self.dock.leaf_mut(path).ok()) {
-                Some(leaf) => leaf.append_tab(tab),
-                None => self.dock.push_to_first_leaf(tab),
-            }
+            self.append(preview, tab);
         }
         if let Some(path) = self.dock.find_tab(&tab) {
             _ = self.dock.set_active_tab(path);
@@ -176,10 +197,7 @@ impl Workspace {
             return;
         }
         let place = self.last_place.get(&tab).copied();
-        match place.and_then(|path| self.dock.leaf_mut(path).ok()) {
-            Some(leaf) => leaf.append_tab(tab),
-            None => self.dock.push_to_first_leaf(tab),
-        }
+        self.append(place, tab);
         if let Some(path) = self.dock.find_tab(&tab) {
             _ = self.dock.set_active_tab(path);
             self.dock.set_focused_node_and_surface(egui_dock::NodePath {
