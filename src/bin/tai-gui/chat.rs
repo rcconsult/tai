@@ -1478,22 +1478,34 @@ impl ChatPane {
                 });
             // A click in the conversation that no field took gives the
             // keyboard back to the chat box, the owner's choice
-            // (2026-11-29). Without it nothing has focus after the click,
-            // and the terminal takes the keyboard (terminal.rs).
-            // Only a click on this pane's layer: not on a menu, a popup or a
-            // window above it.
+            // (2026-11-29). Otherwise the keyboard stays where it was, often
+            // a terminal clicked earlier, which keeps egui's focus, or with
+            // nothing focused the terminal takes it (terminal.rs). Only a
+            // click on this pane's layer counts: not one on a menu, a popup
+            // or a window above it.
             let pane = ui.clip_rect();
             let layer = ui.layer_id();
-            let clicked = ui
+            let click = ui
                 .input(|i| {
                     i.pointer
                         .primary_clicked()
                         .then(|| i.pointer.interact_pos())
                 })
                 .flatten()
-                .is_some_and(|p| pane.contains(p) && ui.ctx().layer_id_at(p) == Some(layer));
-            let field = ui.memory(|m| m.focused().is_some_and(|id| id != input_id));
-            if clicked && !field {
+                .filter(|p| pane.contains(*p) && ui.ctx().layer_id_at(*p) == Some(layer));
+            // A field the click itself landed on keeps the keyboard; a field
+            // elsewhere, the terminal's included, gives it up (found on
+            // Linux).
+            let ctx = ui.ctx().clone();
+            let field = |p: egui::Pos2| {
+                ctx.memory(|m| m.focused())
+                    .filter(|id| *id != input_id)
+                    .and_then(|id| ctx.read_response(id))
+                    .is_some_and(|r| r.rect.contains(p))
+            };
+            if let Some(p) = click
+                && !field(p)
+            {
                 ui.memory_mut(|m| m.request_focus(input_id));
             }
         });
