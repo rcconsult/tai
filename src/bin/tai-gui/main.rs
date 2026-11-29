@@ -73,6 +73,7 @@ mod history;
 #[cfg(target_os = "macos")]
 mod macos_quit;
 mod opener;
+mod paste;
 mod pdfview;
 mod ppxai;
 mod runs;
@@ -1162,10 +1163,15 @@ impl eframe::App for App {
                         tracing::error!("failed to paste dropped paths: {e}");
                     }
                     // An image is shown too, in a tab of its own, where tai
-                    // draws it in the terminal (src/main.rs).
-                    let ws = &mut self.workspaces[self.active];
-                    for path in dropped.iter().filter(|p| term::images::is_shown_image(p)) {
-                        ws.open_image(path.clone());
+                    // draws it in the terminal (src/main.rs), only at the
+                    // shell's marked prompt: a program in front of it, such
+                    // as an agent reading the path, keeps the terminal, which
+                    // a tab in its stack would cover (found with pi).
+                    if terminal.at_prompt() {
+                        let ws = &mut self.workspaces[self.active];
+                        for path in dropped.iter().filter(|p| term::images::is_shown_image(p)) {
+                            ws.open_image(path.clone());
+                        }
                     }
                 }
                 None => {
