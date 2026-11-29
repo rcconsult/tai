@@ -78,7 +78,10 @@ impl FilesPane {
     ) {
         let (Some(client), Some(folder)) = (client, folder) else {
             ui.weak(if engine_down {
-                "The Files pane lists the chat's folder through ppxai-server,                  which couldn't start; the chat says why."
+                concat!(
+                    "The Files pane lists the chat's folder through ppxai-server, ",
+                    "which couldn't start; the chat says why."
+                )
             } else {
                 "Waiting for the chat's folder…"
             });
