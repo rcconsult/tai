@@ -1267,11 +1267,22 @@ impl eframe::App for App {
                 .frame(egui::Frame::NONE)
                 .show(ui, |ui| panes.ui(ui, &mut tab));
         } else {
-            let style = Style::from_egui(ui.style().as_ref());
+            let mut style = Style::from_egui(ui.style().as_ref());
+            // egui_dock keeps a separator `extra` points from its split's
+            // edges and writes the clamped fraction back. A zoom shrinks the
+            // split in points, so at the default 175 a zoom in moved the
+            // separators for good (found on macOS). In the window's pixels
+            // the minimum is the same at every zoom, so a zoom moves none.
+            style.separator.extra /= ui.ctx().zoom_factor();
             DockArea::new(&mut ws.dock)
                 .style(style)
                 .show_leaf_close_all_buttons(false)
                 .show_inside(ui, &mut panes);
+            // The tabs were laid out with the unclamped scroll; egui_dock
+            // has clamped it now, so the frame is drawn again with it.
+            if std::mem::take(&mut ws.scrolled) {
+                ui.ctx().request_discard("a tab bar scrolled to a new tab");
+            }
         }
         let closed = std::mem::take(&mut panes.closed);
         let ended = std::mem::take(&mut panes.ended);

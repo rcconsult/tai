@@ -112,15 +112,16 @@ impl Client {
 
     /// The models of `provider`. ppxai lists only the slot's current
     /// provider's models, so this makes `provider` the slot's provider
-    /// first (`POST /providers`, then `GET /models`).
-    pub fn models(&self, provider: &str) -> Result<Vec<Model>, String> {
+    /// first (`POST /providers`, then `GET /models`). With them, how many
+    /// messages the switch cleared from the context, if ppxai says.
+    pub fn models(&self, provider: &str) -> Result<(Vec<Model>, Option<u64>), String> {
         let body = serde_json::json!({ "provider": provider });
-        match self.link.post_json("/providers", &body, CALL_TIMEOUT)? {
-            (200, _) => {}
+        let cleared = match self.link.post_json("/providers", &body, CALL_TIMEOUT)? {
+            (200, text) => json(&text)?["context_reset"].as_u64().filter(|n| *n > 0),
             (status, text) => return Err(format!("{provider}: {status}: {}", detail(&text))),
-        }
+        };
         match self.link.get("/models")? {
-            (200, text) => Model::parse_list(&json(&text)?),
+            (200, text) => Ok((Model::parse_list(&json(&text)?)?, cleared)),
             (status, text) => Err(format!("/models: {status}: {}", detail(&text))),
         }
     }
@@ -2938,7 +2939,7 @@ mod tests {
             .iter()
             .find(|p| p.id == answer.provider)
             .unwrap_or_else(|| panic!("{} isn't in {providers:?}", answer.provider));
-        let models = b.models(&provider.id).unwrap();
+        let (models, _) = b.models(&provider.id).unwrap();
         assert!(!models.is_empty(), "{} lists no models", provider.id);
         let model = provider
             .default_model

@@ -591,6 +591,9 @@ struct Picker {
     error: Option<String>,
     /// Lines for the transcript, such as "Switched to model: …".
     notes: Vec<String>,
+    /// The provider picked here, to note once its models load; a switch
+    /// by `/provider` notes itself.
+    announce: Option<String>,
     /// ppxai's model may have changed: a model switch finished, or a
     /// provider's models loaded, which follows a provider switch (`models`
     /// posts `/providers` first). The chat reads the vision flag again.
@@ -609,7 +612,7 @@ struct Switch {
 
 enum Loaded {
     Providers(Result<ppxai::Providers, String>),
-    Models(Result<Vec<ppxai::Model>, String>),
+    Models(Result<(Vec<ppxai::Model>, Option<u64>), String>),
 }
 
 impl Picker {
@@ -684,6 +687,7 @@ impl Picker {
         {
             self.model = None;
             self.models.clear();
+            self.announce = self.current().map(|p| p.name.clone());
             self.load_models(client, ui.ctx(), id);
         } else if self.model != before_model {
             // "Default" switches to the provider's default model by name.
@@ -800,11 +804,23 @@ impl Picker {
                     self.load_models(client, ctx, id);
                 }
             }
-            Loaded::Models(Ok(models)) => {
+            Loaded::Models(Ok((models, cleared))) => {
                 self.models = models;
                 self.switched = true;
+                // Worded as the web app's (`app.js`, `handleProviderChange`).
+                if let Some(name) = self.announce.take() {
+                    self.notes.push(match cleared {
+                        Some(n) => {
+                            format!(
+                                "Switched to provider: {name} ({n} messages cleared from context)"
+                            )
+                        }
+                        None => format!("Switched to provider: {name}"),
+                    });
+                }
             }
             Loaded::Providers(Err(why)) | Loaded::Models(Err(why)) => {
+                self.announce = None;
                 tracing::warn!("chat picker: {why}");
                 self.error = Some(why);
             }
