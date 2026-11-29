@@ -198,6 +198,9 @@ pub struct TerminalPane {
     badge: Option<String>,
     /// Copy was asked for; done in `ui`, which has the egui context.
     copy_requested: bool,
+    /// Spots a Ctrl+V whose press egui-winit kept and that brought no text
+    /// (paste.rs), to send it on as the program's Ctrl+V.
+    paste_watch: crate::paste::PasteWatch,
     /// A key or typed text queued input this frame (paste doesn't count).
     typed: bool,
     /// Take the focus next frame: a command was typed for the user.
@@ -327,6 +330,7 @@ impl TerminalPane {
             selection_changed: false,
             badge: None,
             copy_requested: false,
+            paste_watch: crate::paste::PasteWatch::default(),
             typed: false,
             want_focus: false,
             pending_command: None,
@@ -444,6 +448,12 @@ impl TerminalPane {
                 self.terminal.active_screen().ok() == Some(Screen::Alternate)
             }
         }
+    }
+
+    /// Whether the shell is at its prompt, as its prompt marks (OSC 133)
+    /// say, with no program in front of it.
+    pub fn at_prompt(&self) -> bool {
+        !self.exited() && !self.busy()
     }
 
     /// End the shell, off the UI thread: on Unix, dropping a running child
@@ -616,8 +626,24 @@ impl TerminalPane {
         self.had_focus = focused;
         if focused && !taken_by_default {
             let (events, held) = ui.input(|i| (i.events.clone(), i.modifiers));
+            // Off macOS, plain Ctrl+V belongs to the program, as plain
+            // Ctrl+C does (shortcuts.rs): agents such as pi read an image
+            // from the clipboard on it. egui-winit keeps its press, and with
+            // no text on the clipboard sends nothing at all, only the
+            // release (paste.rs); that release stands for the whole key.
+            let swallowed = self.paste_watch.image_paste(&events);
+            let program_ctrl_v =
+                !cfg!(target_os = "macos") && swallowed == Some(egui::Key::V) && !held.shift;
             for event in &events {
-                if let Err(e) = self.handle_event(event, held) {
+                let result = match event {
+                    egui::Event::Key {
+                        key: egui::Key::V,
+                        pressed: false,
+                        ..
+                    } if program_ctrl_v => self.program_ctrl_v(true),
+                    event => self.handle_event(event, held),
+                };
+                if let Err(e) = result {
                     tracing::warn!("input: {e}");
                 }
             }
@@ -1062,6 +1088,12 @@ impl TerminalPane {
                 self.typed = true;
                 self.keys.commit(&self.terminal, text, &mut self.response)?;
             }
+            // Plain Ctrl+V off macOS is the program's (above, in `ui`),
+            // though egui-winit made it a paste of the clipboard's text;
+            // Ctrl+Shift+V, Shift+Insert and the Paste key paste it.
+            egui::Event::Paste(_) if !macos && held.ctrl && !held.shift => {
+                self.program_ctrl_v(false)?
+            }
             egui::Event::Paste(text) => {
                 let bracketed = self.terminal.mode(Mode::BRACKETED_PASTE)?;
                 self.response
@@ -1140,6 +1172,17 @@ impl TerminalPane {
 
     /// A key and its text to the program, through the terminal core tai
     /// shares (src/term/keys.rs).
+    /// Send the program Ctrl+V's press, and its release too when
+    /// `released` (egui-winit let only the release through); otherwise the
+    /// release comes as its own key event.
+    fn program_ctrl_v(&mut self, released: bool) -> Result<()> {
+        self.encode_key(key::Action::Press, Key::V, 'v', key::Mods::CTRL, None)?;
+        if released {
+            self.encode_key(key::Action::Release, Key::V, 'v', key::Mods::CTRL, None)?;
+        }
+        Ok(())
+    }
+
     fn encode_key(
         &mut self,
         action: key::Action,
