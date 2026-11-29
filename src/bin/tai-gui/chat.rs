@@ -514,6 +514,9 @@ enum Done {
     LastSession(Result<(ppxai::AutoRestore, Option<ppxai::LastSession>), String>),
     /// A session restored or loaded into the slot.
     Restored(Result<ppxai::Restored, String>),
+    /// The restored conversation's turns; `None` from a ppxai without the
+    /// route.
+    Transcript(Result<Option<Vec<ppxai::Turn>>, String>),
     /// The context files ppxai loaded, and the hints that apply.
     ContextFiles(Result<ppxai::ContextFiles, String>),
     /// Whether /undo has a checkpoint, or why not.
@@ -2523,22 +2526,33 @@ impl ChatPane {
                 Done::LastSession(Err(why)) => tracing::warn!("chat: last session: {why}"),
                 Done::Restored(Ok(restored)) => {
                     // The slot holds the restored conversation now; what
-                    // was shown belonged to the one it replaced. ppxai has
-                    // no route yet that returns the messages to show
-                    // (docs/upstream/ppxai-completion-and-terminal-notes.md,
-                    // item 4), so a line says what came back.
+                    // was shown belonged to the one it replaced. A line says
+                    // what came back, and its turns follow once ppxai sends
+                    // them (docs/upstream/ppxai-completion-and-terminal-notes.md,
+                    // item 4).
                     self.entries.clear();
                     self.entries.push(Entry::Note(format!(
-                        "Restored session {} ({} messages); the model has the earlier \
-                         conversation",
+                        "Restored session {} ({} messages)",
                         restored.name, restored.messages
                     )));
                     self.apply_state(restored.state, ctx, false);
                     self.context_stale = true;
                     if let Some(client) = self.client.clone() {
-                        self.job(ctx, "chat-state", move || Done::State(client.state()));
+                        let asked = client.clone();
+                        self.job(ctx, "chat-state", move || Done::State(asked.state()));
+                        self.job(ctx, "chat-transcript", move || {
+                            Done::Transcript(client.current_messages())
+                        });
                     }
                 }
+                Done::Transcript(Ok(Some(turns))) => self.entries.extend(transcript(turns)),
+                Done::Transcript(Ok(None)) => self.entries.push(Entry::Note(
+                    "The model has the earlier conversation; this ppxai can't send it to show"
+                        .into(),
+                )),
+                Done::Transcript(Err(why)) => self.entries.push(Entry::Error(format!(
+                    "The restored conversation can't be shown: {why}"
+                ))),
                 Done::Restored(Err(why)) => self
                     .entries
                     .push(Entry::Error(format!("The session wasn't restored: {why}"))),
@@ -2862,6 +2876,30 @@ fn command(input: &str) -> Option<(&str, &str)> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
     .then(|| (name, args.trim()))
+}
+
+/// A restored conversation's turns as the chat shows them: a prompt, the
+/// files it had attached, and the answer as Markdown.
+fn transcript(turns: Vec<ppxai::Turn>) -> Vec<Entry> {
+    let mut out = Vec::new();
+    for turn in turns {
+        if turn.user {
+            out.push(Entry::Prompt(turn.text));
+            if !turn.attachments.is_empty() {
+                out.push(Entry::Note(format!(
+                    "Attached {}",
+                    turn.attachments.join(", ")
+                )));
+            }
+        } else {
+            out.push(Entry::Answer(Reply::markdown(
+                &turn.text,
+                Vec::new(),
+                String::new(),
+            )));
+        }
+    }
+    out
 }
 
 /// The input as the transcript shows it. The value of a subcommand the

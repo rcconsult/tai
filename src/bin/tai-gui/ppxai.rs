@@ -304,6 +304,21 @@ impl Client {
         }
     }
 
+    /// The conversation in this slot as user and assistant turns, `GET
+    /// /sessions/current/messages`, to show after a restore or a load.
+    /// `None` from a ppxai without the route (before feature/v1.19.5 at
+    /// b47c57c9).
+    pub fn current_messages(&self) -> Result<Option<Vec<Turn>>, String> {
+        match self.link.get("/sessions/current/messages")? {
+            (200, text) => Ok(Some(Turn::parse_list(&json(&text)?))),
+            (404, _) => Ok(None),
+            (status, text) => Err(format!(
+                "/sessions/current/messages: {status}: {}",
+                detail(&text)
+            )),
+        }
+    }
+
     /// The saved sessions, `GET /sessions`.
     pub fn sessions(&self) -> Result<Vec<SavedSession>, String> {
         match self.link.get("/sessions")? {
@@ -1009,6 +1024,47 @@ impl Restored {
     }
 }
 
+/// A user or assistant turn of a restored conversation, from `GET
+/// /sessions/current/messages` (ppxai `server/routes/sessions.py`,
+/// `transcript_turns`): tool and system messages aren't in it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Turn {
+    /// The user's, or else the assistant's.
+    pub user: bool,
+    pub text: String,
+    /// The names of the files attached to it.
+    pub attachments: Vec<String>,
+}
+
+impl Turn {
+    fn parse_list(v: &Value) -> Vec<Self> {
+        v["messages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|m| {
+                let user = match m["role"].as_str()? {
+                    "user" => true,
+                    "assistant" => false,
+                    _ => return None,
+                };
+                Some(Self {
+                    user,
+                    text: m["text"].as_str().unwrap_or_default().to_string(),
+                    attachments: m["attachments"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|a| a["name"].as_str())
+                        .filter(|n| !n.is_empty())
+                        .map(str::to_string)
+                        .collect(),
+                })
+            })
+            .collect()
+    }
+}
+
 /// A saved session, from `GET /sessions`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedSession {
@@ -1097,16 +1153,13 @@ impl Completion {
             .into_iter()
             .flatten()
             .filter_map(|item| {
-                let mut text = item["text"].as_str()?.to_string();
+                // A file's `text` is its path from the working folder,
+                // quoted as `@"..."` when it has a space (ppxai
+                // feature/v1.19.5 at b47c57c9, "feat(completion,sessions):
+                // @ completion inserts the path; ..."), so it goes in as
+                // ppxai wrote it.
+                let text = item["text"].as_str()?.to_string();
                 let description = item["description"].as_str().unwrap_or_default();
-                // A file's `text` is `@<name>` and its path is only in
-                // `description` (ppxai engine/completion.py,
-                // `_complete_at_query`), so a file below the folder would
-                // be referred to by its name alone. Its path, with forward
-                // slashes, which ppxai's @ pattern needs.
-                if item["kind"] == "file_ref" && !description.is_empty() {
-                    text = format!("@{}", description.replace('\\', "/"));
-                }
                 Some(Self {
                     display: item["display"].as_str().unwrap_or(&text).to_string(),
                     description: description.to_string(),
@@ -2238,16 +2291,31 @@ mod tests {
         assert_eq!(list[0].saved_at.as_deref(), Some("2026-11-28T10:00:00"));
     }
 
+    /// `GET /sessions/current/messages`: user and assistant turns, with
+    /// their attachments' names; any other role is skipped.
+    #[test]
+    fn restored_turns_parse() {
+        let turns = super::Turn::parse_list(&serde_json::json!({"name": "s", "messages": [
+            {"role": "user", "text": "hi", "attachments": [{"name": "a.png", "kind": "image"}]},
+            {"role": "assistant", "text": "hello"},
+            {"role": "tool", "text": "x"}]}));
+        assert_eq!(turns.len(), 2);
+        assert!(turns[0].user);
+        assert_eq!(turns[0].attachments, ["a.png"]);
+        assert!(!turns[1].user);
+        assert_eq!(turns[1].text, "hello");
+    }
+
     /// `POST /complete`'s items; one without `text` is skipped.
     #[test]
     fn completions_parse() {
         let items = super::Completion::parse_list(&serde_json::json!({"items": [
             {"text": "@src/", "display": "src/", "kind": "dir", "replace_start": -3},
             {"text": "@git", "description": "git status", "kind": "context", "replace_start": -2},
-            {"text": "@b.rs", "display": "b.rs", "description": "src\\a\\b.rs", "kind": "file_ref"},
+            {"text": "@\"my docs/a b.md\"", "display": "a b.md", "description": "my docs\\a b.md", "kind": "file_ref"},
             {"display": "no text"}]}));
         assert_eq!(items.len(), 3);
-        assert_eq!(items[2].text, "@src/a/b.rs");
+        assert_eq!(items[2].text, "@\"my docs/a b.md\"");
         assert!(items[0].dir);
         assert_eq!(items[0].display, "src/");
         assert_eq!(items[1].display, "@git");
