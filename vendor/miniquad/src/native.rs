@@ -3,6 +3,52 @@
 #[cfg(not(target_os = "android"))]
 use std::sync::mpsc;
 
+/// tai: a dropped file's path from a line of an X11 or Wayland drop's text
+/// (TAI-PATCHES.md, 11): a path as it is, or a `file://` URI, which GTK
+/// file managers send even for UTF8_STRING (Nautilus 42, `add_one_uri`),
+/// percent-decoded. Kept only when it exists, as upstream's read checked;
+/// a `#` line is a text/uri-list comment.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "openbsd",
+    target_os = "netbsd"
+))]
+pub(crate) fn dropped_path(line: &str) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let line = line.trim_end_matches('\r');
+    if line.is_empty() || line.starts_with('#') {
+        return None;
+    }
+    let path = match line.strip_prefix("file://") {
+        None => std::path::PathBuf::from(line),
+        Some(rest) => {
+            // After an empty host (file:///p) or a named one
+            // (file://host/p), the path starts at the first slash.
+            let encoded = &rest[rest.find('/')?..];
+            let bytes = encoded.as_bytes();
+            let mut out = Vec::with_capacity(bytes.len());
+            let mut i = 0;
+            while i < bytes.len() {
+                let hex = |b: u8| (b as char).to_digit(16);
+                match (bytes[i], bytes.get(i + 1).copied(), bytes.get(i + 2).copied()) {
+                    (b'%', Some(h), Some(l)) if hex(h).is_some() && hex(l).is_some() => {
+                        out.push((hex(h).unwrap() * 16 + hex(l).unwrap()) as u8);
+                        i += 3;
+                    }
+                    (b, _, _) => {
+                        out.push(b);
+                        i += 1;
+                    }
+                }
+            }
+            std::path::PathBuf::from(std::ffi::OsString::from_vec(out))
+        }
+    };
+    path.exists().then_some(path)
+}
+
 #[derive(Default)]
 pub(crate) struct DroppedFiles {
     pub paths: Vec<std::path::PathBuf>,

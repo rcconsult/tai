@@ -83,7 +83,11 @@ need changes miniquad doesn't have.
     the read, so a dropped folder panicked in the window procedure. tai
     pastes the paths at the shell's prompt (`src/shortcuts.rs`,
     `dropped_paths`), as tai-gui does. Elsewhere a path is kept when it
-    exists, which the read used to check. On Windows, `WM_DROPFILES` now
+    exists, which the read used to check. On X11 and Wayland a line of
+    the drop's text may also be a `file://` URI, which GTK file managers
+    send even for the UTF8_STRING miniquad asks for (Nautilus 42,
+    `add_one_uri`); it is percent-decoded into a path
+    (`src/native.rs`, `dropped_path`). On Windows, `WM_DROPFILES` now
     also sends `files_dropped_event` (with the display lock released, as
     the other platforms do) and calls `DragFinish`; upstream did neither,
     so a drop never reached the app and its HDROP was never freed.

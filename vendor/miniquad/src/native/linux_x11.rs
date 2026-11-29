@@ -270,10 +270,10 @@ impl X11Display {
                     if let Ok(filenames) = std::str::from_utf8(&bytes) {
                         let mut d = crate::native_display().try_lock().unwrap();
                         d.dropped_files = Default::default();
-                        for filename in filenames.lines() {
-                            let path = std::path::PathBuf::from(filename);
-                            // tai: the path only (TAI-PATCHES.md, 11).
-                            if path.exists() {
+                        for line in filenames.lines() {
+                            // tai: the path only, from a path or a file://
+                            // URI (TAI-PATCHES.md, 11).
+                            if let Some(path) = crate::native::dropped_path(line) {
                                 d.dropped_files.paths.push(path);
                             }
                         }

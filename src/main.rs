@@ -38,8 +38,9 @@ use libghostty_vt::{
     key::{self, Key},
     kitty::graphics::{Graphics, PlacementIterator},
     mode::Mode,
+    point::{Coordinate, Point},
     render::{CellIterator, Dirty, RenderState, RowIterator},
-    screen::Screen,
+    screen::{RowSemanticPrompt, Screen},
 };
 
 use crate::fonts::{Coverage, Face, Typeface};
@@ -362,10 +363,10 @@ async fn main() -> Result<()> {
                 // Files dropped on the window: their paths at the prompt,
                 // quoted for the shell and not run, as tai-gui pastes them
                 // into a terminal (shortcuts.rs, `dropped_paths`). An image
-                // is shown too, here in the terminal above the line the
-                // paths go on, where tai-gui opens a tab for it; not over a
-                // full-screen program (the alternate screen), which owns
-                // the screen.
+                // is shown too, here in the terminal above the prompt
+                // (`show_dropped_image`), where tai-gui opens a tab for it;
+                // not over a full-screen program (the alternate screen),
+                // which owns the screen.
                 let dropped: Vec<std::path::PathBuf> = macroquad::input::get_dropped_files()
                     .into_iter()
                     .filter_map(|f| f.path)
@@ -380,13 +381,7 @@ async fn main() -> Result<()> {
                     for path in dropped.iter().filter(|p| term::images::is_shown_image(p)) {
                         match dropped_image(path, fit) {
                             Ok((rgba, width, height)) => {
-                                terminal.vt_write(b"\r\n");
-                                for command in sixel::kitty_commands(&rgba, width, height) {
-                                    terminal.vt_write(&command);
-                                }
-                                for _ in 0..sixel::cell_rows(height, cell_h) {
-                                    terminal.vt_write(b"\r\n");
-                                }
+                                show_dropped_image(&mut terminal, &rgba, width, height, cell_h)?;
                                 content_changed = true;
                             }
                             Err(e) => tracing::warn!("dropped image {}: {e}", path.display()),
@@ -530,6 +525,75 @@ impl FrameStats {
             *self = Self::new().expect("stats are on");
         }
     }
+}
+
+/// Draw a dropped image in the terminal, a full-width block of its own.
+/// With the shell's prompt marks (OSC 133, from tai's shell integration),
+/// lines are inserted above the prompt's first row and the image drawn
+/// there: the prompt, what's typed and the cursor move down together, so a
+/// shell that redraws its line with relative moves (zsh) still lands on it.
+/// Without them, it goes below the cursor's line, and the cursor below it.
+/// On Windows it always does: ConPTY keeps its own copy of the screen and
+/// the shell's line is drawn where ConPTY has it, so inserted rows would
+/// put the image over the line (seen with PSReadLine), while below it the
+/// line stays in place on the prompt's row.
+fn show_dropped_image(
+    terminal: &mut Terminal<'_, '_>,
+    rgba: &[u8],
+    width: usize,
+    height: usize,
+    cell_height: u32,
+) -> Result<()> {
+    let image_rows = u16::try_from(sixel::cell_rows(height, cell_height)).unwrap_or(u16::MAX);
+    let commands = sixel::kitty_commands(rgba, width, height);
+    if cfg!(windows) || !terminal.is_cursor_at_prompt()? {
+        terminal.vt_write(b"\r\n");
+        for command in &commands {
+            terminal.vt_write(command);
+        }
+        for _ in 0..image_rows {
+            terminal.vt_write(b"\r\n");
+        }
+        return Ok(());
+    }
+    let rows = terminal.rows()?;
+    let (x, mut y) = (terminal.cursor_x()?, terminal.cursor_y()?);
+    // The prompt's first row: up from the cursor past its continuation
+    // rows (Ghostty marks a prompt's later rows so, src/terminal/Screen.zig
+    // at 108cacb1).
+    let mut top = y;
+    while top > 0 {
+        let row = terminal
+            .grid_ref(Point::Active(Coordinate {
+                x: 0,
+                y: u32::from(top),
+            }))?
+            .row()?;
+        if row.semantic_prompt()? != RowSemanticPrompt::Continuation {
+            break;
+        }
+        top -= 1;
+    }
+    // Room for the prompt to move down into: scroll the screen up into
+    // the scrollback as far as needed.
+    let below = rows.saturating_sub(1).saturating_sub(y);
+    if below < image_rows {
+        let scroll = image_rows - below;
+        terminal.vt_write(format!("\x1b[{rows};1H").as_bytes());
+        for _ in 0..scroll {
+            terminal.vt_write(b"\n");
+        }
+        top = top.saturating_sub(scroll);
+        y = y.saturating_sub(scroll);
+    }
+    // Blank rows above the prompt (CSI L), the image on the first, and the
+    // cursor back where the shell left it, moved down with its prompt.
+    terminal.vt_write(format!("\x1b[{};1H\x1b[{image_rows}L", top + 1).as_bytes());
+    for command in &commands {
+        terminal.vt_write(command);
+    }
+    terminal.vt_write(format!("\x1b[{};{}H", y + image_rows + 1, x + 1).as_bytes());
+    Ok(())
 }
 
 /// The largest side and allocation a dropped image may decode to, as for
