@@ -520,7 +520,10 @@ enum Done {
     /// An attached file fetched to show: where it was saved, and its kind.
     Attached(Result<(std::path::PathBuf, String), String>),
     /// A slash command, by its roster name.
-    Command(String, Result<Box<ppxai::CommandOutcome>, String>),
+    /// A command's name and outcome, and whether it runs quietly: its
+    /// result opens what it shows, with nothing in the transcript but a
+    /// failure.
+    Command(String, Result<Box<ppxai::CommandOutcome>, String>, bool),
     /// A consent answer, an interrupt: shown only when it fails.
     Sent(Result<(), String>),
     /// The slot kept alive (ADR 0016): shown only in the log when it fails.
@@ -2130,7 +2133,7 @@ impl ChatPane {
                 self.running = true;
                 self.job(ctx, "chat-command", move || {
                     let outcome = client.command(&name, &args).map(Box::new);
-                    Done::Command(name, outcome)
+                    Done::Command(name, outcome, false)
                 });
             }
         }
@@ -2810,7 +2813,7 @@ impl ChatPane {
                     self.entries
                         .push(Entry::Error(format!("Working directory: {why}")));
                 }
-                Done::Command(name, outcome) => {
+                Done::Command(name, outcome, quiet) => {
                     self.running = false;
                     self.folder_stale = true;
                     self.context_stale = true;
@@ -2937,6 +2940,8 @@ impl ChatPane {
                             }
                             if outcome.error {
                                 self.entries.push(Entry::Failed(outcome.markdown));
+                            } else if quiet {
+                                // What it showed is open; the answer said so.
                             } else if let Some(path) = viewed {
                                 self.entries.push(Entry::Note(format!("Showing {path}")));
                             } else if !outcome.markdown.is_empty() {
@@ -3003,9 +3008,16 @@ impl ChatPane {
             self.entries.push(entry);
         }
         // The files the model showed, in the viewers `/show` opens, now
-        // that the turn is over.
-        for path in to_show {
-            self.run_command(format!("/show {path}"), ctx);
+        // that the turn is over; quietly, as the web app opens them, since
+        // the answer's "Showed" line says so already.
+        if let Some(client) = self.client.clone() {
+            for path in to_show {
+                let asked = client.clone();
+                self.job(ctx, "chat-show", move || {
+                    let outcome = asked.command("show", &path).map(Box::new);
+                    Done::Command("show".into(), outcome, true)
+                });
+            }
         }
     }
 }
