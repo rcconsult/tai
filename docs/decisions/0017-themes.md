@@ -1,6 +1,10 @@
 # ADR 0017: Themes for tai and tai-gui, in Ghostty's format, with light and dark
 
-- **Status:** Proposed 2026-11-29. Reviewed from the sources by the
+- **Status:** Proposed 2026-11-29; recorded as a draft, not yet decided.
+  Until it is, tai-gui stays with light and dark as egui gives them, and
+  terminals keep libghostty-vt's default colours (owner, 2026-11-29). Open
+  questions: how many themes to bundle (two, or Ghostty's ~400), and
+  whether tai gets a config file now. Reviewed from the sources by the
   macOS session (appearance detection, winit's theme events, the config
   folder) and the Linux session (winit's missing theme on Linux, the
   portal's versions, values and failures, the config folder); their
