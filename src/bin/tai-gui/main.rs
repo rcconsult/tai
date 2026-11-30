@@ -571,8 +571,6 @@ impl App {
         }
     }
 
-    /// View > New terminal: a shell in the conversation's folder, in a tab
-    /// beside the terminal that last had the focus.
     /// Carry out what workspace `w`'s Files pane asked for: its commands
     /// run in its chat, as if typed.
     fn file_action(&mut self, w: usize, action: files::FileAction, ctx: &egui::Context) {
@@ -609,6 +607,8 @@ impl App {
         }
     }
 
+    /// View > New terminal: a shell in the conversation's folder, in a tab
+    /// beside the terminal that last had the focus.
     fn new_terminal(&mut self, ctx: &egui::Context) {
         let w = self.active;
         let id = self.terminals.add(None, None, None);
