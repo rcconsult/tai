@@ -1097,21 +1097,25 @@ impl App {
                         ui.close();
                     }
                     ui.separator();
-                    if self.workspaces[self.active].hidden.is_empty() {
-                        ui.weak("No hidden panes");
-                    }
-                    let mut shown = None;
-                    for (i, tab) in self.workspaces[self.active].hidden.iter().enumerate() {
-                        let title = tab.title(&self.terminals);
-                        if ui.button(format!("Show {title}")).clicked() {
-                            shown = Some(i);
+                    // The panes that hide rather than close, ticked while
+                    // shown: one click hides a pane, and its neighbours take
+                    // the space, or puts it back where it was.
+                    let ws = &mut self.workspaces[self.active];
+                    for tab in [Tab::Files, Tab::Chat, Tab::Preview] {
+                        let mut shown = !ws.hidden.contains(&tab);
+                        if ui
+                            .checkbox(&mut shown, tab.title(&self.terminals))
+                            .clicked()
+                        {
+                            if shown {
+                                ws.hidden.retain(|t| *t != tab);
+                                ws.zoomed = None;
+                                ws.show(tab);
+                            } else {
+                                ws.hide(tab);
+                            }
                             ui.close();
                         }
-                    }
-                    if let Some(i) = shown {
-                        let tab = self.workspaces[self.active].hidden.remove(i);
-                        self.workspaces[self.active].zoomed = None;
-                        self.workspaces[self.active].show(tab);
                     }
                 });
                 if let Some(tab) = self.workspaces[self.active].zoomed {
@@ -1237,7 +1241,11 @@ impl eframe::App for App {
         if ui.input_mut(zoom_chord) {
             self.workspaces[self.active].toggle_zoom();
         }
-        if ui.input_mut(|i| i.consume_shortcut(&NEW_TERMINAL)) {
+        // Exactly Cmd+T on macOS: egui matches a shortcut that names no
+        // Shift with Shift held too, and Cmd+Shift+T is Ghostty's undo
+        // (found on macOS).
+        let macos_shift = |i: &egui::InputState| cfg!(target_os = "macos") && i.modifiers.shift;
+        if ui.input_mut(|i| !macos_shift(i) && i.consume_shortcut(&NEW_TERMINAL)) {
             self.new_terminal(ui.ctx());
         }
         // A close request, which asks first when a terminal is busy.
@@ -1329,6 +1337,10 @@ impl eframe::App for App {
             DockArea::new(&mut ws.dock)
                 .style(style)
                 .show_leaf_close_all_buttons(false)
+                // A collapsed stack gives its space back only in a split
+                // above or below, and tai-gui's panes sit side by side;
+                // View's pane toggles hide a pane instead.
+                .show_leaf_collapse_buttons(false)
                 .show_inside(ui, &mut panes);
             // The tabs were laid out with the unclamped scroll; egui_dock
             // has clamped it now, so the frame is drawn again with it.
@@ -1704,5 +1716,36 @@ mod tests {
                 vec![Tab::Chat]
             ]
         );
+    }
+
+    /// View's pane toggles: hiding the Files pane removes its stack, so
+    /// the chat takes its width, and showing it brings the stack back.
+    #[test]
+    fn a_hidden_pane_gives_its_space_back() {
+        let first = Terminals::default().add(None, None, None);
+        let mut ws = super::workspace::Workspace::new(first, "1".into());
+        let stacks = |ws: &super::workspace::Workspace| -> Vec<Vec<Tab>> {
+            ws.dock
+                .main_surface()
+                .iter()
+                .filter_map(|node| node.tabs().map(<[Tab]>::to_vec))
+                .collect()
+        };
+        ws.zoomed = Some(Tab::Files);
+        ws.hide(Tab::Files);
+        assert_eq!(ws.hidden, vec![Tab::Files]);
+        assert_eq!(ws.zoomed, None);
+        // In the dock's node order, which the removal rearranges.
+        assert_eq!(
+            stacks(&ws),
+            vec![vec![Tab::Chat], vec![Tab::Terminal(first), Tab::Preview]]
+        );
+        // Hiding twice changes nothing.
+        ws.hide(Tab::Files);
+        assert_eq!(ws.hidden, vec![Tab::Files]);
+        ws.hidden.retain(|t| *t != Tab::Files);
+        ws.show(Tab::Files);
+        assert_eq!(stacks(&ws).len(), 3);
+        assert!(stacks(&ws).contains(&vec![Tab::Files]));
     }
 }

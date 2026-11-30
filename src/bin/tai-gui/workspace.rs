@@ -177,6 +177,22 @@ impl Workspace {
         };
     }
 
+    /// Hide a tab, as its close button does for the chat, preview and
+    /// files: it leaves the dock, a stack it leaves empty goes, and its
+    /// neighbours take the space. Its pane lives on, and `show` puts it
+    /// back where it was (`last_place`).
+    pub fn hide(&mut self, tab: Tab) {
+        if let Some(path) = self.dock.find_tab(&tab)
+            && self.dock.remove_tab(path).is_some()
+            && !self.hidden.contains(&tab)
+        {
+            self.hidden.push(tab);
+        }
+        if self.zoomed == Some(tab) {
+            self.zoomed = None;
+        }
+    }
+
     /// Put a hidden tab back in the stack it was closed from, as its
     /// active tab, or in the first stack if that one has gone (closing a
     /// stack's last tab removes the stack).
