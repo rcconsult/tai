@@ -1296,17 +1296,7 @@ impl eframe::App for App {
         }
 
         let ws = &mut self.workspaces[self.active];
-        for (path, tab) in ws.dock.iter_all_tabs() {
-            let place = egui_dock::NodePath {
-                surface: path.surface,
-                node: path.node,
-            };
-            if matches!(tab, Tab::Terminal(_)) {
-                ws.terminal_place = Some(place);
-            } else {
-                ws.last_place.insert(*tab, place);
-            }
-        }
+        ws.remember_places();
         let mut panes = Panes {
             terminals: &mut self.terminals,
             chat: &mut ws.chat,
@@ -1722,30 +1712,72 @@ mod tests {
     /// the chat takes its width, and showing it brings the stack back.
     #[test]
     fn a_hidden_pane_gives_its_space_back() {
+        use super::workspace::Workspace;
+        use egui_dock::NodeIndex;
+        /// The stacks from left to right: the split tree in order.
+        fn columns(ws: &Workspace) -> Vec<Vec<Tab>> {
+            fn walk(ws: &Workspace, at: NodeIndex, out: &mut Vec<Vec<Tab>>) {
+                let tree = ws.dock.main_surface();
+                if at.0 >= tree.len() {
+                    return;
+                }
+                if let Some(tabs) = tree[at].tabs() {
+                    out.push(tabs.to_vec());
+                } else if tree[at].is_parent() {
+                    walk(ws, at.left(), out);
+                    walk(ws, at.right(), out);
+                }
+            }
+            let mut out = Vec::new();
+            walk(ws, NodeIndex::root(), &mut out);
+            out
+        }
+        // As the app does each frame, then View's toggles.
+        fn hide(ws: &mut Workspace, tab: Tab) {
+            ws.remember_places();
+            ws.hide(tab);
+        }
+        fn show(ws: &mut Workspace, tab: Tab) {
+            ws.remember_places();
+            ws.hidden.retain(|t| *t != tab);
+            ws.show(tab);
+        }
         let first = Terminals::default().add(None, None, None);
-        let mut ws = super::workspace::Workspace::new(first, "1".into());
-        let stacks = |ws: &super::workspace::Workspace| -> Vec<Vec<Tab>> {
-            ws.dock
-                .main_surface()
-                .iter()
-                .filter_map(|node| node.tabs().map(<[Tab]>::to_vec))
-                .collect()
-        };
+        let term = vec![Tab::Terminal(first), Tab::Preview];
+        let start = vec![vec![Tab::Files], vec![Tab::Chat], term.clone()];
+        let mut ws = Workspace::new(first, "1".into());
+        assert_eq!(columns(&ws), start);
+
+        // Files: its column goes, and comes back at the chat's left.
         ws.zoomed = Some(Tab::Files);
-        ws.hide(Tab::Files);
+        hide(&mut ws, Tab::Files);
         assert_eq!(ws.hidden, vec![Tab::Files]);
         assert_eq!(ws.zoomed, None);
-        // In the dock's node order, which the removal rearranges.
-        assert_eq!(
-            stacks(&ws),
-            vec![vec![Tab::Chat], vec![Tab::Terminal(first), Tab::Preview]]
-        );
-        // Hiding twice changes nothing.
-        ws.hide(Tab::Files);
-        assert_eq!(ws.hidden, vec![Tab::Files]);
-        ws.hidden.retain(|t| *t != Tab::Files);
-        ws.show(Tab::Files);
-        assert_eq!(stacks(&ws).len(), 3);
-        assert!(stacks(&ws).contains(&vec![Tab::Files]));
+        assert_eq!(columns(&ws), vec![vec![Tab::Chat], term.clone()]);
+        hide(&mut ws, Tab::Files);
+        assert_eq!(ws.hidden, vec![Tab::Files], "hiding twice changes nothing");
+        show(&mut ws, Tab::Files);
+        assert_eq!(columns(&ws), start);
+
+        // Chat: a column of its own again, not a tab among the Files
+        // (found on Linux).
+        hide(&mut ws, Tab::Chat);
+        assert_eq!(columns(&ws), vec![vec![Tab::Files], term.clone()]);
+        show(&mut ws, Tab::Chat);
+        assert_eq!(columns(&ws), start);
+
+        // Both, back in either order.
+        hide(&mut ws, Tab::Files);
+        hide(&mut ws, Tab::Chat);
+        assert_eq!(columns(&ws), vec![term.clone()]);
+        show(&mut ws, Tab::Chat);
+        show(&mut ws, Tab::Files);
+        assert_eq!(columns(&ws), start);
+
+        // Preview shares the terminals' stack and goes back into it.
+        hide(&mut ws, Tab::Preview);
+        assert_eq!(columns(&ws)[2], vec![Tab::Terminal(first)]);
+        show(&mut ws, Tab::Preview);
+        assert_eq!(columns(&ws), start);
     }
 }
