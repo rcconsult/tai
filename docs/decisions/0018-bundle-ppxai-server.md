@@ -101,6 +101,22 @@ tai's own checks:
   risks above) and a home of tai's own (safe, but a second set of keys
   and sessions), or a data-folder setting from ppxai.
 
+Where they stand (2026-11-30, from the ppxai session, with the owner's
+decisions on the ppxai side):
+
+- **Intel macOS:** the Intel Mac ppxai session is asked to build and
+  upload v1.19.5's `macos-intel` assets with `scripts/build-intel.sh`;
+  queued until that session is back. Not done yet.
+- **Licences:** ppxai is adding a THIRD-PARTY-LICENSES file per binary,
+  generated from its build environment and uploaded as a release asset.
+  It lands in the next ppxai release, not in v1.19.5; tai would ship that
+  file.
+- **Shared data:** tai pins ppxai to one released tag, the version tai
+  supports; nothing is promised about ppxai versions mixing in a shared
+  `~/.ppxai`, and the pin is what bounds that risk. Moving the pin is a
+  deliberate tai change. So decision 3 pins a ppxai tag, and the bundled
+  server shares `~/.ppxai` with the user's other ppxai clients.
+
 ## Why this and not the alternatives
 
 - **Leave it to the user (0.1.0's way):** no size cost and no coupling,
