@@ -6,11 +6,14 @@
 - **Deciders:** owner. Written by the Claude session on the macOS dev host.
 - **Superseded in part by:** [ADR 0012](0012-cjk-font-fallback.md), which
   retires the immediate renderer that decision 2 kept for
-  `TAI_APPLE_GFX=metal`, and the Metal opt-in with it.
+  `TAI_APPLE_GFX=metal`, and the Metal opt-in with it, and replaces
+  decision 1's fontdue rasterising with skrifa and zeno.
 - **Related:** [ADR 0001](0001-stack-rust-libghostty-vt-ppxai-server.md)
   (milestone (a) renders with macroquad; milestone (b) moves to winit +
   wgpu; one trigger is macroquad not holding an interactive frame rate on
-  the weaker dev host).
+  the weaker dev host), [ADR 0011](0011-native-gui-egui.md) (decision 2:
+  the cell renderer on wgpu in tai-gui, while `tai` keeps the GLSL path),
+  [ADR 0014](0014-shared-terminal-core.md) (the shared terminal core).
 
 ## Context
 

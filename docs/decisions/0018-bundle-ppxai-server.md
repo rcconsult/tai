@@ -1,0 +1,127 @@
+# ADR 0018: Bundle ppxai-server with tai-gui in the release archives
+
+- **Status:** Proposed 2026-11-30; recorded as a draft, not yet decided.
+  Three things must be settled before it can be accepted: an Intel
+  macOS build of `ppxai-server`, the licence texts of what that binary
+  bundles, and whether the bundled server shares `~/.ppxai` with the
+  user's other ppxai clients (see "Preconditions"). Until then, 0.1.x archives carry tai and
+  tai-gui only, and users install ppxai themselves (owner, 2026-11-30).
+- **Deciders:** owner. Written by the Claude session on the Windows dev
+  host.
+- **Amends:** [ADR 0010](0010-engine-link-loopback-tcp.md) (where tai
+  finds `ppxai-server`), if accepted.
+- **Related:** [ADR 0007](0007-bundle-conpty.md) (bundling ConPTY, the
+  model for fetching and shipping a pinned binary),
+  [ADR 0011](0011-native-gui-egui.md) (tai-gui).
+
+## Context
+
+tai 0.1.0 (released 2026-11-30) ships `tai` and `tai-gui` per platform.
+tai-gui's chat, Files pane and `/show` need `ppxai-server --owned` from
+ppxai 1.19.5 or later, which it finds through `TAI_PPXAI_SERVER`, then
+`PATH`, then `~/.ppxai/bin` (`find_server` in
+`src/bin/tai-gui/engine.rs`). Without it, the terminals work and the chat
+says what's missing.
+
+What a user meets today, found while preparing 0.1.0:
+
+- ppxai's installers (`install.sh`, `scripts/install.ps1`) put
+  `ppxai-server` where tai-gui looks. A binary downloaded from ppxai's
+  release by hand carries its platform in its name
+  (`ppxai-server-linux-amd64`) and needs renaming or `TAI_PPXAI_SERVER`.
+- ppxai's release has no Intel macOS build: its build matrix
+  (`.github/workflows/build.yml` at v1.19.5) uses `macos-latest`, which
+  is arm64. tai's only macOS archive is Intel. An Intel Mac user installs
+  ppxai from source and points `TAI_PPXAI_SERVER` at the checkout's
+  `.venv/bin/ppxai-server`; the macOS session confirmed that this works.
+- tai-gui calls ppxai routes that `docs/api-gateway.md` calls internal
+  (`/chat`, `/providers`, `/commands`, and others), which may change in
+  any ppxai release. tai's contract test pins them against one version.
+
+Facts about the binary (ppxai v1.19.5's release assets):
+
+- `ppxai-server` is a PyInstaller one-file build (`ppxai-server.spec`):
+  CPython and ppxai's Python dependencies in one executable that unpacks
+  and starts the real server as its child. tai-gui already handles that
+  (a job object on Windows, a process group on Unix; `engine.rs`).
+- Sizes: Linux 70.9 MB, Windows 60.4 MB, macOS arm64 58.1 MB. tai's own
+  archives are about 22–25 MB.
+- ppxai is MIT (copyright R1), like tai. Its build carries no
+  third-party licence file for what PyInstaller bundles (no such step in
+  its spec files or workflows at v1.19.5).
+
+## Decision (proposed)
+
+1. **Each release archive carries `ppxai-server`** (`ppxai-server.exe` on
+   Windows) beside `tai-gui`, from a pinned ppxai release, checked against
+   a pinned sha256. `scripts/cargo.sh` fetches it as `fetch-conpty.sh`
+   fetches ConPTY (ADR 0007), and the build-install skill packs it.
+2. **tai-gui looks in this order:** `TAI_PPXAI_SERVER`, then the folder
+   holding `tai-gui`, then `PATH`, then `~/.ppxai/bin`. The pair that was
+   tested together runs by default; the variable still overrides it.
+3. **The pinned ppxai version moves with tai's contract test.** A tai
+   release names the ppxai version it carries, and the contract test runs
+   against that binary before the archive is built.
+4. **The archive's `third-party/` folder carries the bundled server's
+   licences:** ppxai's MIT licence, CPython's, and those of every Python
+   package in the one-file build.
+
+## Preconditions
+
+What the ppxai session found in ppxai at v1.19.5 (2026-11-30), with
+tai's own checks:
+
+- **An Intel macOS `ppxai-server`**: CI builds macOS on `macos-latest`
+  (arm64) only. Intel assets come from `scripts/build-intel.sh`, which
+  ppxai's `release.py` runs only when the release is made on an Intel
+  Mac; 1.19.5 was released from Windows, so it has none, and
+  `install.sh` fails on an Intel Mac. Nothing plans an Intel runner.
+  Needed: ppxai releases from an Intel Mac (or adds an Intel job), or
+  tai builds the server from ppxai's tag on its macOS host. Without it,
+  macOS would ship without the server while Windows and Linux carry it,
+  and the platforms would diverge.
+- **The bundled licences**: ppxai has only its own LICENSE; nothing
+  collects the licence texts of CPython and the packages its one-file
+  builds carry, so ppxai's own binaries lack them today. Needed: a list
+  with each text, from ppxai's build (preferred, since ppxai's release
+  needs it too) or gathered by tai's script.
+- **Shared data**: it works in practice but isn't a tested contract.
+  Session files carry a `schema_version` (2), and 1.19.x adds fields
+  additively, but an older ppxai that saves a newer session drops the
+  fields it doesn't know. Sessions and `ppxai-config.json` are written
+  without locks (last write wins), and defaults differ between versions
+  (1.19.5 moved the default provider), so a shared config without an
+  explicit provider behaves differently under each binary. Nothing is
+  promised across minor versions. ppxai has no flag for its data folder:
+  `~/.ppxai` comes from the home folder (`ppxai/config/loader.py`,
+  `PPXAI_HOME = Path.home() / ".ppxai"`), so a separate one means
+  starting the bundled server with its own `HOME`/`USERPROFILE`, which
+  also hides the user's keys and sessions from it. Needed: a decision
+  between sharing `~/.ppxai` (the user's keys and sessions, with the
+  risks above) and a home of tai's own (safe, but a second set of keys
+  and sessions), or a data-folder setting from ppxai.
+
+## Why this and not the alternatives
+
+- **Leave it to the user (0.1.0's way):** no size cost and no coupling,
+  but the chat doesn't work out of the box, and Intel Macs need a source
+  install.
+- **tai's install step fetches ppxai's release:** keeps the archives
+  small, but needs the network at install time, still has no Intel macOS
+  binary, and the installed version can drift from the tested one.
+- **Bundle and prefer `PATH` over the bundled copy:** a user's newer
+  ppxai would win, but so would an older one without `--owned`, which is
+  the case the bundle is meant to fix.
+
+The cost accepted: archives about three times larger, and a ppxai fix
+reaches tai-gui users only through a tai release, unless they set
+`TAI_PPXAI_SERVER`.
+
+## Triggers to revisit
+
+- ppxai's internal routes become a stable, versioned API: then the
+  coupling matters less, and fetching at install time may be enough.
+- ppxai ships an installer tai can call, or a package manager carries
+  both.
+- The bundled server's size grows enough to matter, or a slimmer
+  server-only build appears.

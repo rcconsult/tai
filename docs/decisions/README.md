@@ -15,16 +15,17 @@ Status is summarised; the record itself is authoritative.
 | [0007](0007-bundle-conpty.md) | Bundle Microsoft's ConPTY with tai on Windows, so image sequences and DA1 reach tai | ✅ Accepted 2026-10-25 |
 | [0008](0008-gpu-cell-renderer.md) | Draw the grid from GPU cell buffers, as Ghostty does, in milestone (a) | ✅ Accepted 2026-10-25; merged 2026-10-25; decision 2's immediate renderer retired by 0012 |
 | [0009](0009-sixel-not-advertised.md) | Translate Sixel as xterm draws it, but don't advertise it unless `TAI_SIXEL=1` | ✅ Accepted 2026-10-26 |
-| [0010](0010-engine-link-loopback-tcp.md) | Reach ppxai-server over loopback TCP on every platform, then ppxai's strict mode | ✅ Accepted 2026-11-01 |
+| [0010](0010-engine-link-loopback-tcp.md) | Reach ppxai-server over loopback TCP on every platform, then ppxai's strict mode | ✅ Accepted 2026-11-01; `--owned` shipped in ppxai 1.19.5, plain-mode fallback not built |
 | [0011](0011-native-gui-egui.md) | A Rust-native GUI on egui, with terminals as panes | ✅ Accepted 2026-11-01, after the prototype |
 | [0012](0012-cjk-font-fallback.md) | Ask the OS for fonts that tai lacks, and draw every glyph with skrifa; retire the immediate renderer | ✅ Accepted 2026-11-01; decision 7 superseded by 0015 |
 | [0013](0013-terminals-by-alias.md) | Reach a terminal by its number or name, and type a command into it | ✅ Accepted 2026-11-23; tested on all three |
-| [0014](0014-shared-terminal-core.md) | One terminal core for tai and tai-gui, under `src/term/`, built in five steps | ✅ Accepted 2026-11-27 |
+| [0014](0014-shared-terminal-core.md) | One terminal core for tai and tai-gui, under `src/term/`, built in five steps | ✅ Accepted 2026-11-27; all five steps merged |
 | [0015](0015-ime-and-dead-keys.md) | IME and dead keys in tai and tai-gui, through one input model in the core | ✅ Accepted 2026-11-28; implemented 2026-11-28 (tai on Linux X11 only) |
-| [0016](0016-workspace-tabs.md) | Workspace tabs in tai-gui, each a project of its own (layout, chat, runs, terminals) | ✅ Accepted 2026-11-29; steps 1-3 implemented |
+| [0016](0016-workspace-tabs.md) | Workspace tabs in tai-gui, each a project of its own (layout, chat, runs, terminals) | ✅ Accepted 2026-11-29; implemented (steps 1-4) |
 | [0017](0017-themes.md) | Themes for tai and tai-gui in Ghostty's format, with light and dark | 📝 Proposed 2026-11-29 (draft; light and dark stay until decided) |
+| [0018](0018-bundle-ppxai-server.md) | Bundle ppxai-server with tai-gui in the release archives | 📝 Proposed 2026-11-30 (draft; needs an Intel macOS server and the bundled licences) |
 
-Numbering is sequential. The next record is `0018`.
+Numbering is sequential. The next record is `0019`.
 
 ## About these records
 

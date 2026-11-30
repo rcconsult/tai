@@ -3,7 +3,8 @@
 - **Status:** Accepted 2026-10-25 (owner). Implemented in
   `scripts/fetch-conpty.sh`, `scripts/cargo.sh` and `src/pty_windows.rs`;
   the owner saw a Kitty image drawn in tai on Windows through the bundled
-  ConPTY.
+  ConPTY. (2026-11-30: tai 0.1.0's Windows archive ships both files and
+  the licence, as decision 1 says.)
 - **Deciders:** owner. Written by the Claude session on the Windows dev host,
   with review from the Linux session.
 - **Supersedes:** [ADR 0004](0004-windows-system-conpty.md) (use Windows'
