@@ -1,7 +1,7 @@
 //! The engine link (ADR 0010): tai starts `ppxai-server --owned` as its
 //! own child and talks to it over loopback HTTP with a bearer token.
 //!
-//! `--owned` (ppxai ADR 0017, unreleased, ships in 1.19.5) binds 127.0.0.1
+//! `--owned` (ppxai ADR 0017, released in 1.19.5) binds 127.0.0.1
 //! on a port it picks, prints `{"host","port","pid","version"}` as its
 //! first stdout line, requires the token on every route, and on POSIX stops
 //! when its stdin closes. A server without the flag exits 2 with argparse's
@@ -438,9 +438,8 @@ fn find_server() -> Result<PathBuf, String> {
     // looked. The terminals work without it.
     Err(format!(
         concat!(
-            "the chat needs {} from ppxai (github.com/rcconsult/ppxai), a build ",
-            "with --owned: 1.19.5 or later, or its feature/v1.19.5 branch until ",
-            "1.19.5 is released. There's none on PATH or in ~/.ppxai/bin; ",
+            "the chat needs {} from ppxai 1.19.5 or later (github.com/rcconsult/ppxai). ",
+            "There's none on PATH or in ~/.ppxai/bin; ",
             "set TAI_PPXAI_SERVER to its path if it's elsewhere. The terminals work ",
             "without it"
         ),
@@ -500,8 +499,7 @@ fn exit_reason(status: std::process::ExitStatus, tail: &Mutex<VecDeque<String>>)
         .unwrap_or_default();
     let text = tail.join("\n");
     if text.contains("unrecognized arguments") && text.contains("--owned") {
-        return "this ppxai-server has no --owned flag: it needs a ppxai build from \
-                feature/v1.19.5 at 0ca511a7 or later (early 1.19.5 builds lack it). \
+        return "this ppxai-server has no --owned flag: it needs ppxai 1.19.5 or later. \
                 ADR 0010's plain-mode fallback isn't in the prototype"
             .into();
     }
