@@ -1,10 +1,12 @@
 # ADR 0018: Bundle ppxai-server with tai-gui in the release archives
 
 - **Status:** Proposed 2026-11-30; recorded as a draft, not yet decided.
-  Three things must be settled before it can be accepted: an Intel
+  Three things had to be settled before it can be accepted: an Intel
   macOS build of `ppxai-server`, the licence texts of what that binary
   bundles, and whether the bundled server shares `~/.ppxai` with the
-  user's other ppxai clients (see "Preconditions"). Until then, 0.1.x archives carry tai and
+  user's other ppxai clients (see "Preconditions"). (2026-11-30: the
+  Intel build is released and the sharing is decided; the licence file
+  waits for ppxai's next release.) Until then, 0.1.x archives carry tai and
   tai-gui only, and users install ppxai themselves (owner, 2026-11-30).
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
@@ -104,9 +106,10 @@ tai's own checks:
 Where they stand (2026-11-30, from the ppxai session, with the owner's
 decisions on the ppxai side):
 
-- **Intel macOS:** the Intel Mac ppxai session is asked to build and
-  upload v1.19.5's `macos-intel` assets with `scripts/build-intel.sh`;
-  queued until that session is back. Not done yet.
+- **Intel macOS:** done. ppxai's v1.19.5 release now carries
+  `ppxai-server-macos-intel` and the other `macos-intel` assets, built
+  with `scripts/build-intel.sh` on an Intel Mac and checked to print
+  1.19.5 (2026-11-30), so `install.sh` works on Intel Macs too.
 - **Licences:** ppxai is adding a THIRD-PARTY-LICENSES file per binary,
   generated from its build environment and uploaded as a release asset.
   It lands in the next ppxai release, not in v1.19.5; tai would ship that
@@ -120,11 +123,11 @@ decisions on the ppxai side):
 ## Why this and not the alternatives
 
 - **Leave it to the user (0.1.0's way):** no size cost and no coupling,
-  but the chat doesn't work out of the box, and Intel Macs need a source
-  install.
+  but the chat doesn't work out of the box: the user installs ppxai
+  too, and a binary downloaded by hand needs renaming.
 - **tai's install step fetches ppxai's release:** keeps the archives
-  small, but needs the network at install time, still has no Intel macOS
-  binary, and the installed version can drift from the tested one.
+  small, but needs the network at install time, and the installed
+  version can drift from the tested one.
 - **Bundle and prefer `PATH` over the bundled copy:** a user's newer
   ppxai would win, but so would an older one without `--owned`, which is
   the case the bundle is meant to fix.
