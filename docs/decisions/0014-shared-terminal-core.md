@@ -2,7 +2,9 @@
 
 - **Status:** Accepted 2026-11-27 (owner). Steps 1 to 4 are merged
   (main `20f3ec6`, `fbc60ea`, `268ac44`). Step 5 is on branch
-  `term-core-keys`.
+  `term-core-keys`. (2026-11-30: step 5 is merged, `4f8dbea`; all five
+  steps are done. [ADR 0015](0015-ime-and-dead-keys.md) builds its input
+  model on this core.)
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host, from the owner's question that day: "what else can we refactor
   to minimize divergence and code duplication?"

@@ -1,7 +1,13 @@
 # ppxai change request: `/terminal [alias] [-- command]`
 
-For the ppxai session. From tai's [ADR 0013](../decisions/0013-terminals-by-alias.md)
-(Proposed). Nothing is implemented in either repo. Facts below are from
+**Status (2026-11-30):** done. ppxai `6a6c10bf`, "feat(terminal):
+/terminal [alias] [-- command]; a command is typed, never run", with
+ppxai ADR 0020, released in ppxai 1.19.5; tai's
+[ADR 0013](../decisions/0013-terminals-by-alias.md) is accepted
+(`src/bin/tai-gui/aliases.rs`). The request below is kept as written.
+
+For the ppxai session. From tai's ADR 0013 (then Proposed). Nothing was
+implemented in either repo then. Facts below are from
 ppxai `e3ae990b`, "feat(web): web images in an answer wait for the user's
 yes".
 

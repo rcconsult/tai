@@ -16,6 +16,13 @@ done or decided.
   JS/TS backend, inside tai-gui, as ppxai's web app does with its
   `/preview` routes. Options considered: a webview in a tab or a window,
   an embedded browser engine, or the system browser in app mode.
+- **ppxai-server in the archives** ([ADR 0018](decisions/0018-bundle-ppxai-server.md),
+  a draft): ship the tested `ppxai-server` beside tai-gui, so the chat
+  works out of the box. Needs first an Intel macOS build of the server
+  (ppxai's release has arm64 only), the licence texts of what its
+  one-file build bundles (ppxai collects none yet), and a choice between
+  sharing `~/.ppxai` with the user's other ppxai clients and a home of
+  tai's own.
 - **A drop on an empty shell prompt**: today the path is pasted as
   anywhere else. Considered: a comment line, a leading space with the
   cursor before the path, or a note from tai that the shell never sees.
@@ -42,10 +49,11 @@ done or decided.
 ## Releases
 
 - **Crates without licence files**: `scripts/third_party_licenses.py`
-  gathers the crates' licence texts for the archives, but 21 crates
-  (egui's among them) ship no licence file in their crate source, so only
-  their licence names are listed. Their texts could be fetched from their
-  repositories.
+  gathers the crates' licence texts for the archives, but some crates
+  ship no licence file in their crate source (0.1.0: 18 on Windows, 17 on
+  Linux, 39 on macOS, where the objc2 crates add to egui's family), so
+  only their licence names are listed. Their texts could be fetched from
+  their repositories.
 - **CI**: each platform's host builds its own archive by hand
   (`.claude/skills/build-install`); there's no GitHub Actions build yet.
 - **macOS**: Intel builds only, unsigned and not notarized; Apple Silicon

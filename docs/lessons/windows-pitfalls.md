@@ -33,7 +33,7 @@ which is what makes ConPTY ask.
 
 **What tai does:** libghostty-vt answers `ESC[6n` itself through the
 `on_pty_write` effect, and tai writes that answer to the PTY
-(`grep -n on_pty_write src/main.rs`). Keep that wiring on Windows. Any
+(`grep -n on_pty_write src/term/setup.rs`). Keep that wiring on Windows. Any
 test or tool that drives ConPTY without a libghostty-vt terminal must
 answer the query itself.
 
@@ -116,7 +116,7 @@ copy, and falls back to the system ConPTY if it's missing. With the system
 ConPTY and WezTerm removed from `PATH`, the owner saw no garbling after the
 same resize steps. A second possible cause, Ghostty pulling scrollback
 back in on resize when ConPTY can't, is now turned off on Windows
-(`set_resize_pull_scrollback` in `src/main.rs`;
+(`set_resize_pull_scrollback` in `src/term/setup.rs`;
 `from-libghostty-projects.md`, lesson 1).
 
 ## Windows' own ConPTY swallows image sequences

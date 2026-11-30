@@ -7,15 +7,16 @@ can drop a key or mouse event") describes how tai works around it. Before
 filing, check that it's still present upstream and that nobody has
 reported it already. Update the pin and line references if they've moved.
 
-tai's test `a_key_queued_after_other_bytes_isnt_lost` (`src/main.rs`)
-fails once the crate is fixed. Drop `ENCODE_ROOM` and tai-gui's
-`encode_key` reserve then.
+tai works around it by encoding into a fresh buffer (`src/term/keys.rs`,
+`encode` in `src/term/pointer.rs`); drop that once the crate is fixed.
+The test `a_key_queued_after_other_bytes_isnt_lost` (`src/term/keys.rs`)
+guards the workaround and passes either way.
 
 ---
 
 ## encode_to_vec can fail with OutOfSpace when the Vec already holds bytes
 
-**Crate:** libghostty-vt, from 0.2.2 to at least 575ed6b8ce on main.
+**Crate:** libghostty-vt, from 0.2.2 to at least 483ea3d5 (tai's pin).
 **Files:** `crates/libghostty-vt/src/key.rs` (`Encoder::encode_to_vec`)
 and `crates/libghostty-vt/src/mouse.rs` (the same pattern).
 

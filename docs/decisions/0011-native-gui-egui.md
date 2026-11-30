@@ -23,6 +23,10 @@
   workspace tabs (there is one layout per window), and ADR 0010's
   plain-mode fallback.) (2026-11-27: images in the terminal pane are
   built, through ADR 0014's shared core, on branch `term-core-images`.)
+  (2026-11-30: images in the terminal pane are merged (`fbc60ea`), and
+  workspace tabs are built under [ADR 0016](0016-workspace-tabs.md).
+  Only ADR 0010's plain-mode fallback is still to build. tai-gui shipped
+  in tai 0.1.0.)
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
 - **Amends:** decision 3 of [ADR 0001](0001-stack-rust-libghostty-vt-ppxai-server.md)
@@ -435,7 +439,8 @@ the test now pins ppxai `e3ae990b`, "feat(web): web images in an answer
 wait for the user's yes", and passes against it; the fence test is
 unchanged between the two. Later on 2026-11-23 it moved to `0fad3066`,
 "fix(terminal): /terminal with a command says it was sent, not typed",
-with the fence test unchanged again.)
+with the fence test unchanged again.) (2026-11-30: views use it now:
+`/task ls` and `/run ls` list the conversation's runs, `be860b5`.)
 - **Which session:** the conversation name (`session_…`, the saved
   chat), not the `X-Session-Id` engine slot.
 - **A session's runs:** `RunMetaResponse` gains `session_id`. On

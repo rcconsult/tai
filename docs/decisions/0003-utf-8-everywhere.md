@@ -7,9 +7,14 @@
   text, through egui, which measures with its own tables rather than
   `libghostty_vt::unicode`. Nothing there has to line up with the grid
   yet. Selection works in grid cells, so it needs no width table.)
+  (2026-11-30: decision 5 applies now: IME preedit measures widths with
+  `libghostty_vt::unicode::grapheme_width` in `src/term/ime.rs`, ADR
+  0015.)
 - **Deciders:** owner. Written by the Claude session on the Windows dev host.
 - **Related:** [ADR 0002](0002-windows-11-support.md) (Windows), popos-tai's
-  `fonts-fallback` branch (a fallback font for missing glyphs).
+  `fonts-fallback` branch (a fallback font for missing glyphs; since
+  [ADR 0012](0012-cjk-font-fallback.md), `src/fonts.rs`),
+  [ADR 0015](0015-ime-and-dead-keys.md) (IME, which applies decision 5).
 
 ## Context
 
@@ -135,7 +140,8 @@ The Windows child gets `COLORTERM`. tai sets no locale variables.
   and otherwise logs a warning.
 - **macOS locale sensing needs the system's preferred locale.** Ghostty
   reads it through Cocoa. tai has no Objective-C binding yet, so this may
-  need `objc2` or a `defaults read -g AppleLocale` call.
+  need `objc2` or a `defaults read -g AppleLocale` call. (2026-11-30:
+  `src/locale.rs` runs `/usr/bin/defaults read -g AppleLocale`.)
 
 ## Open questions
 
@@ -144,6 +150,8 @@ The Windows child gets `COLORTERM`. tai sets no locale variables.
   `TERM_PROGRAM`? It isn't an encoding question, but it's the same
   "what environment does the child get" decision. Seen on macOS: iTerm2's
   shell integration in the user's `.zshrc` emits OSC 1337 inside tai.
+  (Answered by [ADR 0005](0005-kitty-images.md) decision 1:
+  `src/identity.rs`.)
 - The sensed locale must also reach children tai spawns without a shell,
   such as `ppxai-server` (ADR 0001).
 

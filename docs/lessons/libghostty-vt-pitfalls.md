@@ -81,8 +81,8 @@ Drawn in the iterator's order, two images that overlap at the same z, as
 when a program redraws a carousel or swaps a picture in place, can show
 the older one over the newer one. This affects translated Sixel images
 and Kitty images with a fixed placement, but not Unicode placeholders,
-which are cells. tai sorts as Ghostty does (`src/main.rs`,
-`kitty_image_draws`). The test `overlapping_images_draw_oldest_first`
+which are cells. tai sorts as Ghostty does (`src/term/images.rs`,
+`placement_draws`). The test `overlapping_images_draw_oldest_first`
 draws eight images on one cell. Without the sort, the iterator returned
 them as ...647, 649, 648, 650, 654, 653, 651, 652.
 
@@ -118,7 +118,7 @@ because a narrow symbol may grow into a blank next cell, as in Ghostty
 (`src/renderer/cell.zig`, `constraintWidth`). Programs that handle
 grapheme widths can still turn 2027 on themselves; tai honours it.
 
-Branch `grapheme-cluster` turns it on at startup. With 2027 on, a ZWJ
+`TAI_GRAPHEME_WIDTH=unicode` turns it on at startup (`src/grapheme.rs`). With 2027 on, a ZWJ
 sequence, flag or skin tone gets two cells, and tai draws only its first
 emoji there (`Coverage::cluster_face`): showing the whole sequence needs
 the GSUB ligatures the bundled Noto Emoji has, and tai doesn't shape. A
@@ -136,11 +136,12 @@ Amortised growth hides it most of the time.
 
 tai-gui hit it on Windows, logged as "input: out of space, 16 bytes
 required", when typed text and a special key landed in the same buffer
-in one frame. Both binaries now reserve 64 bytes before every encode
-(`ENCODE_ROOM` in `src/main.rs`; `encode_key` in
-`src/bin/tai-gui/terminal.rs`). The test in `src/main.rs`
-`a_key_queued_after_other_bytes_isnt_lost` reproduces the drop with seven
-bytes queued in an 8-byte buffer, and fails once the crate is fixed; drop
+in one frame. Both binaries now encode into a fresh buffer and append it
+(`src/term/keys.rs` for keys, `encode` in `src/term/pointer.rs` for the
+mouse). The test `a_key_queued_after_other_bytes_isnt_lost`
+(`src/term/keys.rs`) queues seven bytes in an 8-byte buffer and checks
+that the key still arrives whole, so it guards the workaround; it can't
+tell whether the crate is fixed. The repro in `docs/upstream/` can; drop
 the workaround then. Still present upstream (libghostty-rs) at 483ea3d5.
 `docs/upstream/libghostty-rs-encode-to-vec.md` is the issue to file,
 with the two-line fix. The owner has put filing it on hold, since the

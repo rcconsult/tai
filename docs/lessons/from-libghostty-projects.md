@@ -27,8 +27,8 @@ found it by audit, not from a reproduced failure.
 **In tai:** done in `c01ef87` ("Move the Ghostty pins; turn off
 scrollback pull on resize on Windows"). The pins moved to Ghostty
 521cf2c5 and libghostty-rs 575ed6b8, and both binaries call
-`set_resize_pull_scrollback(Some(false))` on Windows only (`src/main.rs`,
-`src/bin/tai-gui/terminal.rs`). Before that, tai's own resize garbling
+`set_resize_pull_scrollback(Some(false))` on Windows only (now in the
+shared core, `new_terminal` in `src/term/setup.rs`). Before that, tai's own resize garbling
 had already gone away with the bundled ConPTY (`windows-pitfalls.md`,
 "tai may run another app's ConPTY"), so this closed a risk, not a known
 bug.
@@ -40,7 +40,7 @@ and `postmortem/2026-05-13-ime-commit-no-repaint.md`; wispterm
 (`xuzhougeng/wispterm`, MIT, at `196ac8e574`) `src/ime_caret.zig`.
 
 Rules for when tai-gui wires winit's IME events (ADR 0012, decision 7, and
-its trigger):
+its trigger; since then [ADR 0015](../decisions/0015-ime-and-dead-keys.md)):
 
 - Raw key events only drive the key encoder. Printable text and IME
   commits come through the text-input path, and are sent to the pty as
@@ -57,8 +57,8 @@ its trigger):
   for two frames (wispterm). TUIs that redraw a status line, such as Claude
   Code or Codex, jump the cursor around every frame.
 
-**In tai:** no IME handling yet; typing CJK through an IME doesn't work in
-either binary.
+**In tai:** done under [ADR 0015](../decisions/0015-ime-and-dead-keys.md)
+(`src/term/ime.rs`, and the vendored miniquad and winit patches).
 
 ## 3. Grapheme clusters: key glyphs by the whole cluster and its width
 

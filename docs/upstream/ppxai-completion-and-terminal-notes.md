@@ -10,6 +10,8 @@ too.
 `b47c57c9`, "feat(completion,sessions): @ completion inserts the path; GET
 /sessions/current/messages". tai-gui dropped its item 1 workaround and shows
 a restored conversation's turns from the item 4 route. Item 3 is open.
+(2026-11-30: items 1, 2 and 4 are released in ppxai 1.19.5; item 3 is
+still open there.)
 
 ## 1. An `@file` suggestion inserts the file's name, not its path
 

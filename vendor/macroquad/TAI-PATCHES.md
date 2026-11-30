@@ -49,7 +49,9 @@ tai's root `Cargo.toml` uses this copy through `[patch.crates-io]`.
    as a `WindowFocus` event, so tai ends a composition when it loses the
    focus.
 
+(2026-11-30: patches 3 and 4 are unused since ADR 0012 moved tai's glyphs
+to skrifa and zeno: nothing in `src/` calls `with_fresh_cache` or
+`load_ttf_font_from_fontdue`. They can be dropped.)
+
 Drop this vendored copy once a macroquad release includes the clipboard fix,
-a way to reset a font's glyph cache without parsing it again, a way to
-build a font from parsed font data, `image` 0.25, and input-method
-events from miniquad.
+`image` 0.25, and input-method events from miniquad.

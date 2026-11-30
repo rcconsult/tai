@@ -8,7 +8,7 @@ embeddable terminal library). It runs on Linux, macOS and Windows 11.
 
 - `tai` (milestone (a)): a terminal running your `$SHELL`. On Windows
   it runs `pwsh.exe` from `PATH`, or else `%COMSPEC%`, or else `cmd.exe`.
-- `tai-gui` (milestone (b), early): tab stacks with a terminal pane and
+- `tai-gui` (milestone (b)): tab stacks with terminal panes and
   a chat pane that talks to ppxai's engine
   ([ADR 0011](docs/decisions/0011-native-gui-egui.md)). The chat streams
   ppxai's answers, with interrupt, consent prompts, ppxai's slash
@@ -18,10 +18,22 @@ embeddable terminal library). It runs on Linux, macOS and Windows 11.
   a new terminal tab, and `/show` opens a text file in a viewer tab.
   Workspace tabs (ADR 0016) keep several projects in one window, each
   with its own chat, runs and terminals: the strip above the panes, or
-  Ctrl+Alt+1…9, PageUp, PageDown and N (Cmd+Ctrl on macOS).
+  Ctrl+Alt+1…9, PageUp, PageDown and N (Cmd+Ctrl on macOS). A Files
+  pane shows the chat's working folder, with viewers for Markdown, data,
+  tables and PDF pages.
 
 [ADR 0001](docs/decisions/0001-stack-rust-libghostty-vt-ppxai-server.md)
 explains the stack.
+
+## Install
+
+Download the archive for your platform from the
+[releases](https://github.com/rcconsult/tai/releases) and put `tai` and
+`tai-gui` in a folder on `PATH`, such as `~/.local/bin`; on Windows, keep
+the folder's ConPTY files beside them. Each release's notes
+(`docs/releases/`, and [CHANGELOG.md](CHANGELOG.md)) say what each
+platform needs. tai-gui's chat also needs ppxai 1.19.5 or later
+([ppxai](https://github.com/rcconsult/ppxai)).
 
 ## Build and run
 
@@ -107,7 +119,9 @@ iTerm2's `imgcat` doesn't work: it uses iTerm2's own escape sequence
 | `TAI_FRAME_STATS=1` | Log frame timings once a second; `tai-gui` also logs egui's repaint causes. |
 | `TAI_PPXAI_SERVER` | The `ppxai-server` that `tai-gui` starts. |
 | `WGPU_BACKEND` | `tai-gui`'s GPU backend. On Windows the default is GL, because Vulkan cost about 300 MB more on the test host. |
-| `WGPU_VALIDATION_INDIRECT_CALL=0` | Needed on some Intel Macs (Iris Pro, macOS 12), whose Metal driver fails wgpu's validation shader. |
+| `WGPU_VALIDATION_INDIRECT_CALL` | On Intel Macs `tai-gui` turns off wgpu's indirect-call validation, whose shader crashes the Iris Pro's Metal compiler (macOS 12); `=1` keeps it on. Elsewhere, `=0` turns it off. |
+| `TAI_GRAPHEME_WIDTH=unicode` | Turn on grapheme clustering (mode 2027) at startup, as Ghostty does by default. tai's default, `legacy`, matches the widths shells' line editors count. |
+| `TAI_SHELL_INTEGRATION=0` | Don't load tai's shell integration into zsh or bash. |
 
 ## Known gaps
 
@@ -153,7 +167,8 @@ iTerm2's `imgcat` doesn't work: it uses iTerm2's own escape sequence
 Apache-2.0). The bundled JetBrains Mono font is under the SIL Open Font
 License (`fonts/OFL.txt`). The bundled Symbols Nerd Font Mono, used as the
 fallback for icons, is MIT, and its icon sets carry their own licences
-(`fonts/README.md`). The bundled Iosevka Fixed, the fallback for general
+(`fonts/README.md`). tai-gui's UI font, Inter, is under the SIL Open Font
+License (`fonts/Inter-LICENSE.txt`). The bundled Iosevka Fixed, the fallback for general
 symbols, is under the SIL Open Font License (`fonts/Iosevka-LICENSE.md`).
 The bundled Noto Emoji, the fallback for emoji, is under the SIL Open Font
 License (`fonts/NotoEmoji-LICENSE`). Fonts found on your system are read

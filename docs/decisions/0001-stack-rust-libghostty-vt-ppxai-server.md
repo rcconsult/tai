@@ -14,6 +14,7 @@
   (`cf5844e`).)
 - **Deciders:** owner. Two Claude sessions, one on each dev host (Linux x86_64, macOS 12 Intel), wrote the options and reviewed each other's work.
 - **Superseded in part by:** [ADR 0010](0010-engine-link-loopback-tcp.md) (decision 4: loopback TCP replaces `--uds --announce`).
+- **Amended by:** [ADR 0011](0011-native-gui-egui.md) (decision 3: the UI layer is egui on wgpu).
 - **Related:** ppxai `docs/api-gateway.md` (API stability tiers), ppxai ADR 0003 (agent platform, `/v1/agent/*`), ppxai ADR 0016 (cheap engine import).
 
 ## Context
@@ -156,8 +157,10 @@ staleness sweep across the Markdown docs"):
   build chat on: the internal `/chat` routes, or `/v1/agent/*` once it is
   sealed? Will `/chat` ever get a stable tier?
 - **For the owner:** is macOS 12 something tai promises to support, or only a
-  development host?
-- **Later:** macOS code signing and notarization for releases.
+  development host? (2026-11-30: tai 0.1.0 supports macOS 12 or later on
+  Intel.)
+- **Later:** macOS code signing and notarization for releases. (2026-11-30:
+  still open; 0.1.0's macOS binaries are unsigned and not notarized.)
 
 ## Triggers to revisit
 
@@ -181,7 +184,10 @@ to match what was built and observed, and don't change the decision.
   Zig 0.17 refuses to build it. The owner chose to keep the crates.io
   release: `scripts/fetch-zig.sh` fetches Zig 0.15.2 into `.local/`, and
   `scripts/cargo.sh` builds with it first on `PATH`. The system Zig 0.17
-  is unused.
+  is unused. (2026-11-30: since `c01ef87` and `81b1fd6`, tai takes
+  `libghostty-vt` from libghostty-rs git rev `483ea3d5` (Ghostty
+  `108cacb1`), not the crates.io 0.2.2 release, and builds with Zig
+  0.17.0; this note describes the original pin.)
 - **2026-10-24, macOS minimum.** The milestone (a) build on the macOS dev
   host links libghostty-vt statically. All 11 objects in `libghostty-vt.a`
   carry `LC_BUILD_VERSION` minos 13.0, yet the `tai` binary carries

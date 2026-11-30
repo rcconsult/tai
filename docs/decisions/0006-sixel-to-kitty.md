@@ -225,3 +225,5 @@ and pane size can fit and centre exactly. Turning documents into page
 images is the harness's job. A tai-native preview pane that keeps an image
 fitted as the window changes belongs to milestone (b)'s native UI or a tai
 side panel, and needs its own record, written from the owner's use cases.
+(2026-11-30: see [ADR 0011](0011-native-gui-egui.md) decision 5; tai-gui
+shows images and PDF pages in viewer tabs, `src/bin/tai-gui/pdfview.rs`.)

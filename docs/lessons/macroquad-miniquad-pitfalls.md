@@ -114,7 +114,7 @@ replies.
 
 Ghostty's `requireZig` (`src/build/zig.zig`) rejects any Zig whose
 major.minor differs from `build.zig.zon`'s `minimum_zig_version`. Newer
-isn't accepted. libghostty-vt 0.2.2 pins a Ghostty that needs 0.15.x, so
+isn't accepted. The pinned Ghostty needs 0.17.x, so
 `scripts/fetch-zig.sh` fetches that version into `.local/`. When bumping
 the crate, read the new pin's `build.zig.zon`.
 
@@ -124,8 +124,8 @@ A launcher that ignores SIGINT, such as a non-interactive shell starting a
 background job, passes that disposition through `forkpty` and `exec` to
 the user's shell, so Ctrl+C interrupts nothing. You can see it as a
 nonzero `SigIgn` in `/proc/<pid>/status`. tai's pty child resets job-control
-signals to their defaults and clears the signal mask before exec (the
-`pty` module in `src/main.rs`).
+signals to their defaults and clears the signal mask before exec
+(`src/pty_unix.rs`).
 
 ## Testing with xdotool: hold the modifiers across frames
 
