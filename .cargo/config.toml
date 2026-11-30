@@ -2,3 +2,10 @@
 # fetched by scripts/fetch-ghostty.sh. An exported GHOSTTY_SOURCE_DIR wins.
 [env]
 GHOSTTY_SOURCE_DIR = { value = ".local/ghostty", relative = true }
+
+# Link the C runtime statically on Windows, so tai.exe and tai-gui.exe
+# don't need the VC++ runtime (VCRUNTIME140.dll), which a fresh Windows
+# may lack. Checked on a release build: no vcruntime or api-ms-win-crt
+# imports are left.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

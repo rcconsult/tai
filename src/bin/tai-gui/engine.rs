@@ -434,8 +434,17 @@ fn find_server() -> Result<PathBuf, String> {
     {
         return Ok(path);
     }
+    // What a user without ppxai needs to know: what to get, and where tai
+    // looked. The terminals work without it.
     Err(format!(
-        "no {name} on PATH or in ~/.ppxai/bin; set TAI_PPXAI_SERVER to its path"
+        concat!(
+            "the chat needs {} from ppxai (github.com/rcconsult/ppxai), a build ",
+            "with --owned: 1.19.5 or later, or its feature/v1.19.5 branch until ",
+            "1.19.5 is released. There's none on PATH or in ~/.ppxai/bin; ",
+            "set TAI_PPXAI_SERVER to its path if it's elsewhere. The terminals work ",
+            "without it"
+        ),
+        name
     ))
 }
 

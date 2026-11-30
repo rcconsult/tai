@@ -263,6 +263,9 @@ pub struct ChatPane {
     context: Option<ppxai::ContextInfo>,
     /// The session's tokens and cost, as the web app's usage badge.
     usage: Option<ppxai::Usage>,
+    /// ppxai-server couldn't start, so nothing will come: what's shown
+    /// says so instead of waiting.
+    engine_down: bool,
     /// Tool steps start open (the web app's Verbose Tools).
     verbose: bool,
     debug_log: bool,
@@ -989,6 +992,11 @@ impl ChatPane {
         self.client.as_ref()
     }
 
+    /// ppxai-server couldn't start (the chat's status line says why).
+    pub fn engine_down(&self) -> bool {
+        self.engine_down
+    }
+
     /// Run a slash command as if typed, such as the Files pane's `/show`.
     pub fn run_command(&mut self, line: String, ctx: &egui::Context) {
         match self.client.clone() {
@@ -1057,6 +1065,7 @@ impl ChatPane {
             folder_stale: false,
             context: None,
             usage: None,
+            engine_down: false,
             verbose: false,
             debug_log: false,
             background: Vec::new(),
@@ -1125,6 +1134,10 @@ impl ChatPane {
     /// up, and keeping that slot alive. The app calls it every frame for
     /// every workspace's chat.
     pub fn update(&mut self, ctx: &egui::Context, engine: &Engine) {
+        self.engine_down = engine
+            .state
+            .lock()
+            .is_ok_and(|state| matches!(*state, State::Failed(_)));
         self.collect_turn(ctx);
         self.collect_jobs(ctx);
         if self.client.is_none()
@@ -1361,7 +1374,9 @@ impl ChatPane {
                         .lock_focus(slash || listing)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
-                        .hint_text(if client.is_none() {
+                        .hint_text(if client.is_none() && self.engine_down {
+                            "The chat can't start without ppxai-server; the line above says why"
+                        } else if client.is_none() {
                             "Waiting for the engine…"
                         } else if busy {
                             "Answering… (Esc stops)"
