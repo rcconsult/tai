@@ -49,22 +49,50 @@ def host_triple() -> str:
     raise RuntimeError("rustc -vV printed no host")
 
 
+# Font files: a crate that compiles fonts in keeps their licences beside them.
+FONT_SUFFIXES = (".ttf", ".otf", ".ttc")
+
+
+def licence_files(folder: Path) -> list[Path]:
+    """A folder's licence files: those named for a licence, and every file
+    in a `LICENSES/` folder, the REUSE layout (enum-map keeps
+    `LICENSES/MIT.txt`)."""
+    found: list[Path] = []
+    for path in sorted(folder.iterdir()):
+        name = path.name.lower()
+        if path.is_file() and name.startswith(LICENCE_PREFIXES):
+            found.append(path)
+        elif path.is_dir() and name in ("licenses", "licences", "license", "licence"):
+            found += sorted(p for p in path.iterdir() if p.is_file())
+    return found
+
+
+def font_licence_files(root: Path) -> list[Path]:
+    """The `.txt` files beside the fonts a crate carries: their licences
+    (epaint_default_fonts keeps `fonts/OFL.txt`, `UFL.txt`,
+    `Hack-Regular.txt`). The fonts are compiled in, so their licences
+    travel with the binary too."""
+    folders = {p.parent for p in root.rglob("*") if p.suffix.lower() in FONT_SUFFIXES}
+    return sorted(p for f in folders for p in f.iterdir() if p.is_file() and p.suffix.lower() == ".txt")
+
+
 def licence_texts(root: Path) -> list[str]:
-    """The licence files in a crate's folder. A crate from a git checkout
-    may keep them at the repository's root instead (libghostty-rs does), so
-    then the folders above are tried, up to the checkout's root; a crate
-    from the registry has only its own folder."""
+    """The licence files in a crate's folder, and its fonts' licences. A
+    crate from a git checkout may keep them at the repository's root
+    instead (libghostty-rs does), so then the folders above are tried, up
+    to the checkout's root; a crate from the registry has only its own
+    folder."""
+    fonts = font_licence_files(root)
     folder = root
     for _ in range(4):
-        texts = [
-            path.read_text(encoding="utf-8", errors="replace")
-            for path in sorted(folder.iterdir())
-            if path.is_file() and path.name.lower().startswith(LICENCE_PREFIXES)
-        ]
-        if texts or (folder / ".git").exists() or "registry" in folder.parts:
-            return texts
+        paths = licence_files(folder)
+        if paths or (folder / ".git").exists() or "registry" in folder.parts:
+            return [
+                path.read_text(encoding="utf-8", errors="replace")
+                for path in [*paths, *(f for f in fonts if f not in paths)]
+            ]
         folder = folder.parent
-    return []
+    return [path.read_text(encoding="utf-8", errors="replace") for path in fonts]
 
 
 def crates(manifest_dir: Path) -> list[Crate]:
