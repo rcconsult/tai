@@ -252,7 +252,10 @@ impl Workspace {
             .map(|(p, _)| p.node);
         let surface = self.dock.main_surface_mut();
         // Fractions as in `initial_layout`: Files 0.3 of the chat's
-        // column, the chat 0.45 of the window beside the terminals.
+        // column, the chat 0.45 of the window beside the terminals. Files
+        // without the chat takes the chat's column whole, as hiding the
+        // chat gives it, so the chat coming back after it splits it as at
+        // the start (found on Linux: at 0.2, Files ended up 70 px wide).
         if let Some(path) = companion {
             let place = egui_dock::NodePath {
                 surface: path.surface,
@@ -260,7 +263,7 @@ impl Workspace {
             };
             self.append(Some(place), tab);
         } else if let (Tab::Files, Some(right)) = (tab, chat.or(terminals)) {
-            let fraction = if chat.is_some() { 0.3 } else { 0.2 };
+            let fraction = if chat.is_some() { 0.3 } else { 0.45 };
             surface.split_left(right, fraction, vec![tab]);
         } else if let (Tab::Chat, Some(left)) = (tab, files) {
             surface.split_right(left, 0.3, vec![tab]);

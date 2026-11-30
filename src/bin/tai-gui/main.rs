@@ -1732,6 +1732,27 @@ mod tests {
             walk(ws, NodeIndex::root(), &mut out);
             out
         }
+        /// Each column's share of the window's width, left to right, in
+        /// thousandths.
+        fn widths(ws: &Workspace) -> Vec<u32> {
+            fn walk(ws: &Workspace, at: NodeIndex, share: f32, out: &mut Vec<u32>) {
+                let tree = ws.dock.main_surface();
+                if at.0 >= tree.len() {
+                    return;
+                }
+                match &tree[at] {
+                    egui_dock::Node::Leaf(_) => out.push((share * 1000.0).round() as u32),
+                    egui_dock::Node::Horizontal(split) => {
+                        walk(ws, at.left(), share * split.fraction, out);
+                        walk(ws, at.right(), share * (1.0 - split.fraction), out);
+                    }
+                    _ => {}
+                }
+            }
+            let mut out = Vec::new();
+            walk(ws, NodeIndex::root(), 1.0, &mut out);
+            out
+        }
         // As the app does each frame, then View's toggles.
         fn hide(ws: &mut Workspace, tab: Tab) {
             ws.remember_places();
@@ -1747,6 +1768,8 @@ mod tests {
         let start = vec![vec![Tab::Files], vec![Tab::Chat], term.clone()];
         let mut ws = Workspace::new(first, "1".into());
         assert_eq!(columns(&ws), start);
+        let start_widths = widths(&ws);
+        assert_eq!(start_widths, vec![135, 315, 550]);
 
         // Files: its column goes, and comes back at the chat's left.
         ws.zoomed = Some(Tab::Files);
@@ -1773,6 +1796,15 @@ mod tests {
         show(&mut ws, Tab::Chat);
         show(&mut ws, Tab::Files);
         assert_eq!(columns(&ws), start);
+        assert_eq!(widths(&ws), start_widths);
+        // And the other way round, at the start widths too (found on
+        // Linux: Files came back 70 px wide).
+        hide(&mut ws, Tab::Files);
+        hide(&mut ws, Tab::Chat);
+        show(&mut ws, Tab::Files);
+        show(&mut ws, Tab::Chat);
+        assert_eq!(columns(&ws), start);
+        assert_eq!(widths(&ws), start_widths);
 
         // Preview shares the terminals' stack and goes back into it.
         hide(&mut ws, Tab::Preview);
