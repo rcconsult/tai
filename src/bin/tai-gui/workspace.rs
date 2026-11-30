@@ -15,6 +15,11 @@ pub struct Workspace {
     /// Where each tab was last seen in the dock, so a hidden tab comes
     /// back to its own stack.
     pub last_place: std::collections::HashMap<Tab, egui_dock::NodePath>,
+    /// The tabs that shared each tab's stack when last seen; none when it
+    /// had a stack of its own. A hidden tab comes back into a companion's
+    /// stack: a `last_place` whose stack went with the tab names another
+    /// stack by then (found on Linux: the chat came back among the Files).
+    pub companions: std::collections::HashMap<Tab, Vec<Tab>>,
     /// The pane shown over the whole window, if one is zoomed.
     pub zoomed: Option<Tab>,
     /// The terminal that last had the focus, where `/terminal` goes.
@@ -48,6 +53,7 @@ impl Workspace {
             dock: initial_layout(first),
             hidden: Vec::new(),
             last_place: Default::default(),
+            companions: Default::default(),
             zoomed: None,
             last_terminal: Some(first),
             terminal_place: None,
@@ -177,27 +183,96 @@ impl Workspace {
         };
     }
 
-    /// Put a hidden tab back in the stack it was closed from, as its
-    /// active tab, or in the first stack if that one has gone (closing a
-    /// stack's last tab removes the stack).
-    pub fn show(&mut self, tab: Tab) {
-        // The Files pane comes back as its own column at the chat's left,
-        // where it starts; its old place is gone with its leaf, and the
-        // chat's stack was taking it (found on Linux and macOS).
-        if tab == Tab::Files
-            && let Some(chat) = self.dock.find_tab(&Tab::Chat)
-            && chat.surface == egui_dock::SurfaceIndex::main()
+    /// Hide a tab, as its close button does for the chat, preview and
+    /// files: it leaves the dock, a stack it leaves empty goes, and its
+    /// neighbours take the space. Its pane lives on, and `show` puts it
+    /// back where it was (`last_place`).
+    pub fn hide(&mut self, tab: Tab) {
+        if let Some(path) = self.dock.find_tab(&tab)
+            && self.dock.remove_tab(path).is_some()
+            && !self.hidden.contains(&tab)
         {
-            self.dock
-                .main_surface_mut()
-                .split_left(chat.node, 0.3, vec![Tab::Files]);
-            if let Some(path) = self.dock.find_tab(&tab) {
-                _ = self.dock.set_active_tab(path);
-            }
-            return;
+            self.hidden.push(tab);
         }
-        let place = self.last_place.get(&tab).copied();
-        self.append(place, tab);
+        if self.zoomed == Some(tab) {
+            self.zoomed = None;
+        }
+    }
+
+    /// Where each tab is now, and which tabs share its stack, so a hidden
+    /// one can come back (`show`). Called each frame before the dock is
+    /// drawn.
+    pub fn remember_places(&mut self) {
+        let mut stacks: std::collections::HashMap<egui_dock::NodePath, Vec<Tab>> =
+            Default::default();
+        for (path, tab) in self.dock.iter_all_tabs() {
+            let place = egui_dock::NodePath {
+                surface: path.surface,
+                node: path.node,
+            };
+            stacks.entry(place).or_default().push(*tab);
+            if matches!(tab, Tab::Terminal(_)) {
+                self.terminal_place = Some(place);
+            } else {
+                self.last_place.insert(*tab, place);
+            }
+        }
+        for tabs in stacks.values() {
+            for tab in tabs.iter().filter(|t| !matches!(t, Tab::Terminal(_))) {
+                let others = tabs.iter().copied().filter(|t| t != tab).collect();
+                self.companions.insert(*tab, others);
+            }
+        }
+    }
+
+    /// Put a hidden tab back where it was, as its stack's active tab with
+    /// the focus: into a stack it shared with a tab that's still shown, or,
+    /// when it had a stack of its own, as a column of its own again, in
+    /// the starting order, Files | Chat | terminals and Preview (closing a
+    /// stack's last tab removes the stack, so its old place is gone).
+    pub fn show(&mut self, tab: Tab) {
+        let companion = self
+            .companions
+            .get(&tab)
+            .into_iter()
+            .flatten()
+            .find_map(|t| self.dock.find_tab(t));
+        let in_main = |t: &Tab| {
+            self.dock
+                .find_tab(t)
+                .filter(|p| p.surface.is_main())
+                .map(|p| p.node)
+        };
+        let chat = in_main(&Tab::Chat);
+        let files = in_main(&Tab::Files);
+        let terminals = self
+            .dock
+            .iter_all_tabs()
+            .find(|(p, t)| p.surface.is_main() && matches!(t, Tab::Terminal(_) | Tab::Preview))
+            .map(|(p, _)| p.node);
+        let surface = self.dock.main_surface_mut();
+        // Fractions as in `initial_layout`: Files 0.3 of the chat's
+        // column, the chat 0.45 of the window beside the terminals. Files
+        // without the chat takes the chat's column whole, as hiding the
+        // chat gives it, so the chat coming back after it splits it as at
+        // the start (found on Linux: at 0.2, Files ended up 70 px wide).
+        if let Some(path) = companion {
+            let place = egui_dock::NodePath {
+                surface: path.surface,
+                node: path.node,
+            };
+            self.append(Some(place), tab);
+        } else if let (Tab::Files, Some(right)) = (tab, chat.or(terminals)) {
+            let fraction = if chat.is_some() { 0.3 } else { 0.45 };
+            surface.split_left(right, fraction, vec![tab]);
+        } else if let (Tab::Chat, Some(left)) = (tab, files) {
+            surface.split_right(left, 0.3, vec![tab]);
+        } else if let (Tab::Chat, Some(right)) = (tab, terminals) {
+            surface.split_left(right, 0.45, vec![tab]);
+        } else {
+            let place = self.last_place.get(&tab).copied();
+            self.append(place, tab);
+        }
         if let Some(path) = self.dock.find_tab(&tab) {
             _ = self.dock.set_active_tab(path);
             self.dock.set_focused_node_and_surface(egui_dock::NodePath {

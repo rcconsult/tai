@@ -1097,21 +1097,25 @@ impl App {
                         ui.close();
                     }
                     ui.separator();
-                    if self.workspaces[self.active].hidden.is_empty() {
-                        ui.weak("No hidden panes");
-                    }
-                    let mut shown = None;
-                    for (i, tab) in self.workspaces[self.active].hidden.iter().enumerate() {
-                        let title = tab.title(&self.terminals);
-                        if ui.button(format!("Show {title}")).clicked() {
-                            shown = Some(i);
+                    // The panes that hide rather than close, ticked while
+                    // shown: one click hides a pane, and its neighbours take
+                    // the space, or puts it back where it was.
+                    let ws = &mut self.workspaces[self.active];
+                    for tab in [Tab::Files, Tab::Chat, Tab::Preview] {
+                        let mut shown = !ws.hidden.contains(&tab);
+                        if ui
+                            .checkbox(&mut shown, tab.title(&self.terminals))
+                            .clicked()
+                        {
+                            if shown {
+                                ws.hidden.retain(|t| *t != tab);
+                                ws.zoomed = None;
+                                ws.show(tab);
+                            } else {
+                                ws.hide(tab);
+                            }
                             ui.close();
                         }
-                    }
-                    if let Some(i) = shown {
-                        let tab = self.workspaces[self.active].hidden.remove(i);
-                        self.workspaces[self.active].zoomed = None;
-                        self.workspaces[self.active].show(tab);
                     }
                 });
                 if let Some(tab) = self.workspaces[self.active].zoomed {
@@ -1237,7 +1241,11 @@ impl eframe::App for App {
         if ui.input_mut(zoom_chord) {
             self.workspaces[self.active].toggle_zoom();
         }
-        if ui.input_mut(|i| i.consume_shortcut(&NEW_TERMINAL)) {
+        // Exactly Cmd+T on macOS: egui matches a shortcut that names no
+        // Shift with Shift held too, and Cmd+Shift+T is Ghostty's undo
+        // (found on macOS).
+        let macos_shift = |i: &egui::InputState| cfg!(target_os = "macos") && i.modifiers.shift;
+        if ui.input_mut(|i| !macos_shift(i) && i.consume_shortcut(&NEW_TERMINAL)) {
             self.new_terminal(ui.ctx());
         }
         // A close request, which asks first when a terminal is busy.
@@ -1288,17 +1296,7 @@ impl eframe::App for App {
         }
 
         let ws = &mut self.workspaces[self.active];
-        for (path, tab) in ws.dock.iter_all_tabs() {
-            let place = egui_dock::NodePath {
-                surface: path.surface,
-                node: path.node,
-            };
-            if matches!(tab, Tab::Terminal(_)) {
-                ws.terminal_place = Some(place);
-            } else {
-                ws.last_place.insert(*tab, place);
-            }
-        }
+        ws.remember_places();
         let mut panes = Panes {
             terminals: &mut self.terminals,
             chat: &mut ws.chat,
@@ -1329,6 +1327,10 @@ impl eframe::App for App {
             DockArea::new(&mut ws.dock)
                 .style(style)
                 .show_leaf_close_all_buttons(false)
+                // A collapsed stack gives its space back only in a split
+                // above or below, and tai-gui's panes sit side by side;
+                // View's pane toggles hide a pane instead.
+                .show_leaf_collapse_buttons(false)
                 .show_inside(ui, &mut panes);
             // The tabs were laid out with the unclamped scroll; egui_dock
             // has clamped it now, so the frame is drawn again with it.
@@ -1704,5 +1706,110 @@ mod tests {
                 vec![Tab::Chat]
             ]
         );
+    }
+
+    /// View's pane toggles: hiding the Files pane removes its stack, so
+    /// the chat takes its width, and showing it brings the stack back.
+    #[test]
+    fn a_hidden_pane_gives_its_space_back() {
+        use super::workspace::Workspace;
+        use egui_dock::NodeIndex;
+        /// The stacks from left to right: the split tree in order.
+        fn columns(ws: &Workspace) -> Vec<Vec<Tab>> {
+            fn walk(ws: &Workspace, at: NodeIndex, out: &mut Vec<Vec<Tab>>) {
+                let tree = ws.dock.main_surface();
+                if at.0 >= tree.len() {
+                    return;
+                }
+                if let Some(tabs) = tree[at].tabs() {
+                    out.push(tabs.to_vec());
+                } else if tree[at].is_parent() {
+                    walk(ws, at.left(), out);
+                    walk(ws, at.right(), out);
+                }
+            }
+            let mut out = Vec::new();
+            walk(ws, NodeIndex::root(), &mut out);
+            out
+        }
+        /// Each column's share of the window's width, left to right, in
+        /// thousandths.
+        fn widths(ws: &Workspace) -> Vec<u32> {
+            fn walk(ws: &Workspace, at: NodeIndex, share: f32, out: &mut Vec<u32>) {
+                let tree = ws.dock.main_surface();
+                if at.0 >= tree.len() {
+                    return;
+                }
+                match &tree[at] {
+                    egui_dock::Node::Leaf(_) => out.push((share * 1000.0).round() as u32),
+                    egui_dock::Node::Horizontal(split) => {
+                        walk(ws, at.left(), share * split.fraction, out);
+                        walk(ws, at.right(), share * (1.0 - split.fraction), out);
+                    }
+                    _ => {}
+                }
+            }
+            let mut out = Vec::new();
+            walk(ws, NodeIndex::root(), 1.0, &mut out);
+            out
+        }
+        // As the app does each frame, then View's toggles.
+        fn hide(ws: &mut Workspace, tab: Tab) {
+            ws.remember_places();
+            ws.hide(tab);
+        }
+        fn show(ws: &mut Workspace, tab: Tab) {
+            ws.remember_places();
+            ws.hidden.retain(|t| *t != tab);
+            ws.show(tab);
+        }
+        let first = Terminals::default().add(None, None, None);
+        let term = vec![Tab::Terminal(first), Tab::Preview];
+        let start = vec![vec![Tab::Files], vec![Tab::Chat], term.clone()];
+        let mut ws = Workspace::new(first, "1".into());
+        assert_eq!(columns(&ws), start);
+        let start_widths = widths(&ws);
+        assert_eq!(start_widths, vec![135, 315, 550]);
+
+        // Files: its column goes, and comes back at the chat's left.
+        ws.zoomed = Some(Tab::Files);
+        hide(&mut ws, Tab::Files);
+        assert_eq!(ws.hidden, vec![Tab::Files]);
+        assert_eq!(ws.zoomed, None);
+        assert_eq!(columns(&ws), vec![vec![Tab::Chat], term.clone()]);
+        hide(&mut ws, Tab::Files);
+        assert_eq!(ws.hidden, vec![Tab::Files], "hiding twice changes nothing");
+        show(&mut ws, Tab::Files);
+        assert_eq!(columns(&ws), start);
+
+        // Chat: a column of its own again, not a tab among the Files
+        // (found on Linux).
+        hide(&mut ws, Tab::Chat);
+        assert_eq!(columns(&ws), vec![vec![Tab::Files], term.clone()]);
+        show(&mut ws, Tab::Chat);
+        assert_eq!(columns(&ws), start);
+
+        // Both, back in either order.
+        hide(&mut ws, Tab::Files);
+        hide(&mut ws, Tab::Chat);
+        assert_eq!(columns(&ws), vec![term.clone()]);
+        show(&mut ws, Tab::Chat);
+        show(&mut ws, Tab::Files);
+        assert_eq!(columns(&ws), start);
+        assert_eq!(widths(&ws), start_widths);
+        // And the other way round, at the start widths too (found on
+        // Linux: Files came back 70 px wide).
+        hide(&mut ws, Tab::Files);
+        hide(&mut ws, Tab::Chat);
+        show(&mut ws, Tab::Files);
+        show(&mut ws, Tab::Chat);
+        assert_eq!(columns(&ws), start);
+        assert_eq!(widths(&ws), start_widths);
+
+        // Preview shares the terminals' stack and goes back into it.
+        hide(&mut ws, Tab::Preview);
+        assert_eq!(columns(&ws)[2], vec![Tab::Terminal(first)]);
+        show(&mut ws, Tab::Preview);
+        assert_eq!(columns(&ws), start);
     }
 }
