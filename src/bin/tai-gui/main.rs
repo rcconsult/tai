@@ -307,6 +307,18 @@ const QUIT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Key::Q,
 );
 
+/// New terminal: Cmd+T on macOS and Ctrl+Shift+T elsewhere, Ghostty's
+/// new-tab keys (src/config/Config.zig at 108cacb1). Taken before any pane
+/// sees the keys, as QUIT is, so the shell doesn't get it.
+const NEW_TERMINAL: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+    if cfg!(target_os = "macos") {
+        egui::Modifiers::COMMAND
+    } else {
+        egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT)
+    },
+    egui::Key::T,
+);
+
 /// The chord that zooms the focused pane to the whole window and back, as
 /// in WezTerm (Ctrl+Shift+Z) and tmux (prefix z). Ctrl on every platform,
 /// as WezTerm does on macOS, since Cmd+Shift+Z is Redo there.
@@ -1043,7 +1055,9 @@ impl App {
         egui::Panel::top("menu-bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("View", |ui| {
-                    if ui.button("New terminal").clicked() {
+                    let shortcut = ui.ctx().format_shortcut(&NEW_TERMINAL);
+                    let button = egui::Button::new("New terminal").shortcut_text(shortcut);
+                    if ui.add(button).clicked() {
                         new_terminal = true;
                         ui.close();
                     }
@@ -1222,6 +1236,9 @@ impl eframe::App for App {
         // Taken before any pane sees the keys, so the shell doesn't get it.
         if ui.input_mut(zoom_chord) {
             self.workspaces[self.active].toggle_zoom();
+        }
+        if ui.input_mut(|i| i.consume_shortcut(&NEW_TERMINAL)) {
+            self.new_terminal(ui.ctx());
         }
         // A close request, which asks first when a terminal is busy.
         if ui.input_mut(|i| i.consume_shortcut(&QUIT)) {

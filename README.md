@@ -73,6 +73,7 @@ doesn't fall back to an older mode yet.
 | Paste | Cmd+V | Ctrl+Shift+V |
 | Bigger / smaller / reset font | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
 | Zoom the focused pane (`tai-gui`) | Ctrl+Shift+Z | Ctrl+Shift+Z |
+| New terminal (`tai-gui`) | Cmd+T | Ctrl+Shift+T |
 
 Plain Ctrl+C and Ctrl+V go to the shell. Drag to select. Hold Option on
 macOS, or Ctrl+Alt on Linux and Windows, for a rectangular selection.
