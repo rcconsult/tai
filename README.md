@@ -48,8 +48,7 @@ scripts/cargo.sh run --release --features gui --bin tai-gui
 ```
 
 It needs ppxai 1.19.5 or newer, whose
-`ppxai-server --owned` it starts itself. 1.19.5 isn't released yet, so
-for now that means a build of ppxai's `feature/v1.19.5` branch. It looks
+`ppxai-server --owned` it starts itself. It looks
 for `ppxai-server` on `TAI_PPXAI_SERVER`, then on `PATH`, then in
 `~/.ppxai/bin`. A server without `--owned` stops it with a message; it
 doesn't fall back to an older mode yet.

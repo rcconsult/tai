@@ -34,7 +34,7 @@ Check these before calling an archive self-contained:
 | Windows | `conpty.dll` and `OpenConsole.exe` in the same folder (ADR 0007). The C runtime is linked in (`.cargo/config.toml`, `crt-static`), so no VC++ runtime is needed. |
 | macOS | Nothing bundled. The binaries are for the build host's architecture only: an Intel build runs on Apple Silicon only under Rosetta. They aren't signed or notarized, so a downloaded copy is quarantined (see "Install"). |
 | Linux | The system's libraries: glibc at least the build host's version, and the X11 or Wayland, GL/EGL and Vulkan libraries that miniquad and wgpu load. A build on a newer distribution won't run on an older one. |
-| tai-gui, everywhere | `ppxai-server` from a ppxai build with `--owned` (ppxai ADR 0017, feature/v1.19.5 from 0ca511a7; the latest ppxai release, v1.19.4, predates it), on `PATH`, in `~/.ppxai/bin`, or named by `TAI_PPXAI_SERVER`. Without it, the terminals work; the chat, the Files pane and `/show` need ppxai, and the chat says why it can't start. |
+| tai-gui, everywhere | `ppxai-server` from a ppxai build with `--owned` (ppxai ADR 0017; ppxai 1.19.5 or later), on `PATH`, in `~/.ppxai/bin`, or named by `TAI_PPXAI_SERVER`. Without it, the terminals work; the chat, the Files pane and `/show` need ppxai, and the chat says why it can't start. |
 
 Fonts and the shell-integration scripts are compiled in, so nothing else
 travels with the binaries.
