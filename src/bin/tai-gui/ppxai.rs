@@ -2137,7 +2137,13 @@ impl Providers {
             .collect::<Result<_, String>>()?;
         Ok(Self {
             list,
-            current: v["current"].as_str().map(str::to_string),
+            // ppxai 1.19.5 says "" when no provider could start, as on a
+            // first run with no API keys; switching to "" fails with an
+            // empty reason, so it's no provider.
+            current: v["current"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
         })
     }
 }
@@ -2691,6 +2697,9 @@ mod tests {
             }
         );
         assert!(Providers::parse(&json(r#"{"providers": [{"name": "x"}]}"#).unwrap()).is_err());
+        // A first run with no keys: no current provider, not one named "".
+        let fresh = json(r#"{"providers": [{"id": "gemini"}], "current": ""}"#).unwrap();
+        assert_eq!(Providers::parse(&fresh).unwrap().current, None);
     }
 
     #[test]
