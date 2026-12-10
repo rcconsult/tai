@@ -81,3 +81,18 @@ own text editor (TextEdit, xterm) before calling it a bug in tai.
   so the user's IBus and its settings stay untouched, and stop it after.
 - **A fresh IBus daemon can take the first keys** typed into the first
   app launched after it; give it a moment, or type a throwaway line.
+
+## macOS: check the Accessibility grant first
+
+- **The driver can lose its Accessibility grant.** After a reboot, the
+  terminal that runs the test driver reported `AXIsProcessTrusted()`
+  false. System Events then refused `osascript` with "not allowed
+  assistive access" (-1719), or blocked on the permission prompt until
+  the command timed out, and the prompt brought System Preferences to
+  the front. Check `AXIsProcessTrusted()` before a run, and stop and ask
+  for the grant rather than retrying.
+- **Gate every batch of input on the target being in front.** Before each
+  click or key, check that `screencapture -x` works (it fails while the
+  screen is locked or the display is gone) and that `lsappinfo front`
+  names the app under test. The same check caught System Preferences
+  taking the front above, before any input went astray.

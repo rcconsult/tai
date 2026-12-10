@@ -155,3 +155,24 @@ UTF-8, so every character arrives followed by a NUL
 (`$env:WSL_UTF8 = '1'`; the same check then gave `0043 006F 0070 …`).
 tai's terminal size was checked at the same time and was right: resizing
 the window reached the shell's console (131×29, 228×37, 78×12).
+
+## libghostty-vt ignores win32-input-mode at tai's pin
+
+ConPTY turns on win32-input-mode (`ESC[?9001h`) at startup (see "ConPTY
+waits for a cursor-position answer" above). At tai's Ghostty pin
+(`GHOSTTY_COMMIT` in `scripts/fetch-ghostty.sh`) libghostty-vt ignores it,
+so tai sends plain VT keys and ConPTY turns them into key records itself.
+That is why the Ctrl+letter workaround above is needed, and why
+Ctrl+Pause, AltGr and key releases can't reach a Windows program as
+Windows itself would send them.
+
+Ghostty PR 15554 ("Add win32-input-mode key encoding", merge commit
+`b295cbf`, December 2026) adds the encoding to the key encoder as an
+opt-in, `GHOSTTY_KEY_ENCODER_OPT_WIN32_INPUT` in
+`include/ghostty/vt/key/encoder.h`. libghostty-vt never turns it on
+itself, not even on `?9001h`: the caller decides. To use it, move the
+Ghostty pin past that commit, together with the libghostty-rs rev (once
+its bindings carry the option) and Zig, and set the option for ConPTY
+panes only. Whether to set it unconditionally once `?9001h` arrives, as
+Windows Terminal does, isn't checked yet; the PR warns that a program can
+ask its console for plain VT input instead.
