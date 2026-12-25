@@ -48,12 +48,11 @@ done or decided.
 
 ## Releases
 
-- **Crates without licence files**: `scripts/third_party_licenses.py`
-  gathers the crates' licence texts for the archives, but some crates
-  ship no licence file in their crate source (0.1.0: 18 on Windows, 17 on
-  Linux, 39 on macOS, where the objc2 crates add to egui's family), so
-  only their licence names are listed. Their texts could be fetched from
-  their repositories.
+- **0.1.0's licence notices are incomplete**: its archives don't name
+  wuffs, a UTF-8 decoder, Zig's runtime or Rust's standard library, and
+  list some crates (17 to 39 by platform) without their texts. Fixed in
+  `scripts/third_party_licenses.py`; the next release's archives have
+  them.
 - **CI**: each platform's host builds its own archive by hand
   (`.claude/skills/build-install`); there's no GitHub Actions build yet.
 - **macOS**: Intel builds only, unsigned and not notarized; Apple Silicon

@@ -104,8 +104,10 @@ holds one folder of the same name with:
   `THIRD-PARTY-LICENSES.md`: the licence texts of the Rust crates, of what
   libghostty-vt compiles in and of Rust's standard library, written for
   this platform's crates by `scripts/third_party_licenses.py`, which also
-  puts Rust's own notice, `rust-library-COPYRIGHT.html`, beside it. It lists the few crates whose
-  sources carry no licence file (egui's among them).
+  puts Rust's own notice, `rust-library-COPYRIGHT.html`, beside it. It stops
+  the packaging when a crate has no licence text: add the text to
+  `docs/third-party/crates/`, from the crate's repository at the commit its
+  package records (`.cargo_vcs_info.json`).
 
 Run from the repository's root, in the same shell as step 1 (it uses
 `version`, `os`, `ext` and `name`). It stops at the first failure, and

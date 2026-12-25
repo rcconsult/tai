@@ -17,6 +17,11 @@ Run it after a build: it reads the pinned Ghostty and Zig (`.local/`, which
 rustup's toolchain.
 Identical licence texts are written once, under every crate that carries
 them.
+
+Some crates' packages carry no licence file. `docs/third-party/crates/` holds
+their texts, from their repositories at the commit each package records;
+its `index.json` names the exact versions. A crate with no text in either
+place is an error, and nothing is written: add its text there.
 """
 
 from __future__ import annotations
@@ -100,6 +105,19 @@ def licence_texts(root: Path) -> list[str]:
     return [path.read_text(encoding="utf-8", errors="replace") for path in fonts]
 
 
+def kept_texts(root: Path) -> dict[str, list[str]]:
+    """The texts in `docs/third-party/crates/`, by crate name and version."""
+    folder = root / "docs" / "third-party" / "crates"
+    index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
+    return {
+        crate: [
+            path.read_text(encoding="utf-8", errors="replace")
+            for path in sorted((folder / entry["folder"]).iterdir())
+        ]
+        for crate, entry in index.items()
+    }
+
+
 def crates(manifest_dir: Path) -> list[Crate]:
     """The crates built for this host with the gui feature, but tai."""
     out = subprocess.run(
@@ -111,6 +129,7 @@ def crates(manifest_dir: Path) -> list[Crate]:
     ).stdout
     meta = json.loads(out)
     built = {node["id"] for node in meta["resolve"]["nodes"]}
+    kept = kept_texts(manifest_dir)
     found: list[Crate] = []
     for package in meta["packages"]:
         if package["id"] not in built or package["name"] == "tai":
@@ -121,7 +140,9 @@ def crates(manifest_dir: Path) -> list[Crate]:
             licence=package.get("license") or "see its licence file",
             repository=package.get("repository") or "",
         )
-        crate.texts = licence_texts(Path(package["manifest_path"]).parent)
+        crate.texts = licence_texts(Path(package["manifest_path"]).parent) or kept.get(
+            f"{crate.name} {crate.version}", []
+        )
         found.append(crate)
     return sorted(found, key=lambda c: (c.name, c.version))
 
@@ -135,8 +156,7 @@ def write(found: list[Crate], compiled: list[Crate], windows: bool, output: Path
         "",
         "The Rust crates compiled into tai and tai-gui, with their licences.",
         "Each crate's licence text follows the list, once for every distinct",
-        "text; a crate whose source carries no licence file is marked so, and",
-        "its licence (as its manifest names it) applies in its standard form.",
+        "text.",
         "",
     ]
 
@@ -148,7 +168,7 @@ def write(found: list[Crate], compiled: list[Crate], windows: bool, output: Path
             texts.setdefault(digest, text)
             refs.append(f"[{digest}](#text-{digest})")
         where = f" — {crate.repository}" if crate.repository else ""
-        shipped = ", ".join(refs) if refs else "no licence file in its source"
+        shipped = ", ".join(refs)
         name = f"{crate.name} {crate.version}".rstrip()
         return f"- **{name}**: {crate.licence}{where} ({shipped})"
 
@@ -268,13 +288,16 @@ def main() -> int:
     root = Path(__file__).resolve().parent.parent
     output = Path(sys.argv[1])
     found = crates(root)
+    missing = [f"{c.name} {c.version} ({c.licence}, {c.repository})" for c in found if not c.texts]
+    if missing:
+        print("No licence text for these crates; add it to docs/third-party/crates/:", file=sys.stderr)
+        for crate in missing:
+            print(f"  {crate}", file=sys.stderr)
+        return 1
     library, notice = rust_library(root)
     write(found, [*zig_components(root), library], "windows" in host_triple(root), output)
     shutil.copyfile(notice, output.parent / RUST_NOTICE)
-    missing = [f"{c.name} {c.version}" for c in found if not c.texts]
-    print(f"{len(found)} crates, {len(missing)} without a licence file in their source")
-    for name in missing:
-        print(f"  {name}")
+    print(f"{len(found)} crates, each with its licence text")
     return 0
 
 
