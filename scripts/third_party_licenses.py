@@ -18,8 +18,8 @@ rustup's toolchain.
 Identical licence texts are written once, under every crate that carries
 them.
 
-Some crates' packages carry no licence file. `docs/third-party/crates/` holds
-their texts, from their repositories at the commit each package records;
+Some crates' packages carry no licence file, or none for files they embed.
+`docs/third-party/crates/` holds their texts, from their repositories at the commit each package records;
 its `index.json` names the exact versions. A crate with no text in either
 place is an error, and nothing is written: add its text there.
 """
@@ -37,6 +37,11 @@ from pathlib import Path
 
 # File names, lowercased, that hold a crate's licence or notices.
 LICENCE_PREFIXES = ("license", "licence", "copying", "notice", "unlicense")
+# Below a crate's root, where they cover embedded fonts, colour profiles or
+# protocol files: `assets/LICENSE_FOXIT`, `assets/CGATS_LICENSE.txt`.
+NESTED_LICENCE = re.compile(r"(^|[-_.])(licen[cs]es?|copying|notice)([-_.]|$)")
+TEXT_SUFFIXES = ("", ".txt", ".md", ".lib")
+NOT_COMPILED = {"tests", "test", "benches", "examples", "target", ".git"}
 
 
 @dataclass
@@ -77,6 +82,17 @@ def licence_files(folder: Path) -> list[Path]:
     return found
 
 
+def nested_licence_files(root: Path) -> list[Path]:
+    """Licence files in a crate's subfolders, tests and examples aside."""
+    return sorted(
+        path for path in root.rglob("*")
+        if path.parent != root and path.is_file()
+        and not NOT_COMPILED.intersection(path.relative_to(root).parts)
+        and NESTED_LICENCE.search(path.name.lower())
+        and (path.suffix.lower() in TEXT_SUFFIXES or "_" in path.suffix)
+    )
+
+
 def font_licence_files(root: Path) -> list[Path]:
     """The `.txt` files beside the fonts a crate carries: their licences
     (epaint_default_fonts keeps `fonts/OFL.txt`, `UFL.txt`,
@@ -92,7 +108,7 @@ def licence_texts(root: Path) -> list[str]:
     instead (libghostty-rs does), so then the folders above are tried, up
     to the checkout's root; a crate from the registry has only its own
     folder."""
-    fonts = font_licence_files(root)
+    fonts = [*font_licence_files(root), *nested_licence_files(root)]
     folder = root
     for _ in range(4):
         paths = licence_files(folder)
@@ -140,10 +156,15 @@ def crates(manifest_dir: Path) -> list[Crate]:
             licence=package.get("license") or "see its licence file",
             repository=package.get("repository") or "",
         )
-        crate.texts = licence_texts(Path(package["manifest_path"]).parent) or kept.get(
-            f"{crate.name} {crate.version}", []
-        )
+        texts = licence_texts(Path(package["manifest_path"]).parent)
+        texts += kept.get(f"{crate.name} {crate.version}", [])
+        crate.texts = list(dict.fromkeys(texts))
         found.append(crate)
+    names = {c.name for c in found}
+    versions = {f"{c.name} {c.version}" for c in found}
+    stale = [k for k in kept if k.split(" ")[0] in names and k not in versions]
+    if stale:
+        raise RuntimeError(f"docs/third-party/crates/index.json names versions that aren't built: {stale}")
     return sorted(found, key=lambda c: (c.name, c.version))
 
 

@@ -89,6 +89,12 @@
     "folder": "gl-rs",
     "repository": "https://github.com/brendanzab/gl-rs"
   },
+  "macroquad 0.4.16": {
+    "commit": "139ec08a38096161291792313ef5803fc4f0e37b",
+    "folder": "macroquad",
+    "for": "the ProggyClean font it embeds",
+    "repository": "https://github.com/bluescan/proggyfonts"
+  },
   "malloc_buf 0.0.6": {
     "commit": "d9a3e539642bd90e07df458d226b19cdfa606863",
     "folder": "malloc_buf",
@@ -208,5 +214,11 @@
     "commit": "8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4",
     "folder": "gl-rs",
     "repository": "https://github.com/gfx-rs/rspirv"
+  },
+  "syntect 5.3.0": {
+    "commit": "e4670846ecf16d8832db6c43d531bec466214e27",
+    "folder": "syntect",
+    "for": "the syntaxes and themes it embeds, from its testdata submodules at this commit",
+    "repository": "https://github.com/trishume/syntect"
   }
 }
