@@ -40,3 +40,13 @@ whether the input had the focus on the previous frame
 (`input_focused`, `src/bin/tai-gui/chat.rs`), checks that instead, and
 gives the focus back after stopping. Any other "Escape in this widget"
 binding needs the same.
+
+## A shortcut also matches with Shift or Alt held
+
+egui 0.36.2's `consume_shortcut` matches modifiers with
+`Modifiers::matches_logically`, which ignores an extra Shift or Alt (its
+doc comment in `src/input_state/mod.rs` says so). A binding for Cmd+T
+therefore also fires on Cmd+Shift+T, which Ghostty binds to undo. Check
+the more specific chord first, or reject the extra modifier yourself, as
+the new-terminal binding does on macOS
+(`grep -n macos_shift src/bin/tai-gui/main.rs`).
