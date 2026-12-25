@@ -18,10 +18,11 @@ done or decided.
   an embedded browser engine, or the system browser in app mode.
 - **ppxai-server in the archives** ([ADR 0018](decisions/0018-bundle-ppxai-server.md),
   a draft): ship the tested `ppxai-server` beside tai-gui, so the chat
-  works out of the box. Waits for the licence texts of what its one-file
-  build bundles, which ppxai adds in its next release. The Intel macOS
-  server is released (v1.19.5), and tai pins one ppxai release that
-  shares `~/.ppxai` with the user's other ppxai clients.
+  works out of the box. Waits for complete licence notices: ppxai 1.19.6
+  ships one per binary, but they leave out native libraries (OpenSSL, and
+  `libintl` on Intel macOS, among others). The Intel macOS server is
+  released, and tai pins one ppxai release that shares `~/.ppxai` with
+  the user's other ppxai clients.
 - **A drop on an empty shell prompt**: today the path is pasted as
   anywhere else. Considered: a comment line, a leading space with the
   cursor before the path, or a note from tai that the shell never sees.

@@ -6,7 +6,9 @@
   bundles, and whether the bundled server shares `~/.ppxai` with the
   user's other ppxai clients (see "Preconditions"). (2026-11-30: the
   Intel build is released and the sharing is decided; the licence file
-  waits for ppxai's next release.) Until then, 0.1.x archives carry tai and
+  waits for ppxai's next release.) (2026-12-25: ppxai 1.19.6 has the
+  licence files, but they leave out native libraries; see
+  "Preconditions".) Until then, 0.1.x archives carry tai and
   tai-gui only, and users install ppxai themselves (owner, 2026-11-30).
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
@@ -113,12 +115,32 @@ decisions on the ppxai side):
 - **Licences:** ppxai is adding a THIRD-PARTY-LICENSES file per binary,
   generated from its build environment and uploaded as a release asset.
   It lands in the next ppxai release, not in v1.19.5; tai would ship that
-  file.
+  file. (2026-12-25: released in ppxai 1.19.6, one file per binary, but
+  not complete. ppxai's `scripts/third_party_licenses.py` covers CPython,
+  the PyInstaller bootloader and the Python packages, and skips any other
+  file. The native libraries that come from the build host are therefore
+  in the server and not in its notice, as listing the four released
+  servers' contents shows:
+  - macOS Intel: `libintl.8` (GNU gettext's, which is LGPL as far as we
+    know), `libcrypto.3`, `libssl.3`, `libmpdec.4`, `libsqlite3.0`.
+  - Linux: `libstdc++.so.6`, `libgcc_s.so.1`, `libz.so.1`.
+  - Windows: `libcrypto-3-x64`, `libssl-3-x64`, `libffi-8`, `sqlite3`. The
+    notice has Microsoft's Distributable Code text; whether it covers
+    every bundled Microsoft DLL isn't checked.
+  - macOS arm64: no such library as a file of its own; code linked
+    statically into `libpython` isn't checked.
+
+  None of the four notices mentions OpenSSL. Still needed: ppxai's
+  collector covers these, or tai adds a notice of its own. The ppxai
+  session found the gap and reported it to the owner.)
 - **Shared data:** tai pins ppxai to one released tag, the version tai
   supports; nothing is promised about ppxai versions mixing in a shared
   `~/.ppxai`, and the pin is what bounds that risk. Moving the pin is a
   deliberate tai change. So decision 3 pins a ppxai tag, and the bundled
   server shares `~/.ppxai` with the user's other ppxai clients.
+  (2026-12-25: if tai bundles a server, start from 1.19.6, not 1.19.5:
+  tai's contract test passes against it, and it exits cleanly on SIGTERM
+  with stdin still open, where 1.19.5 aborts.)
 
 ## Why this and not the alternatives
 

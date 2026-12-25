@@ -32,8 +32,9 @@ Download the archive for your platform from the
 `tai-gui` in a folder on `PATH`, such as `~/.local/bin`; on Windows, keep
 the folder's ConPTY files beside them. Each release's notes
 (`docs/releases/`, and [CHANGELOG.md](CHANGELOG.md)) say what each
-platform needs. tai-gui's chat also needs ppxai 1.19.5 or later
-([ppxai](https://github.com/rcconsult/ppxai)).
+platform needs. tai-gui's chat also needs
+[ppxai](https://github.com/rcconsult/ppxai) 1.19.5 or later; 1.19.6 is
+recommended.
 
 ## Build and run
 
@@ -60,7 +61,9 @@ scripts/cargo.sh run --release --features gui --bin tai-gui
 ```
 
 It needs ppxai 1.19.5 or newer, whose
-`ppxai-server --owned` it starts itself. It looks
+`ppxai-server --owned` it starts itself. 1.19.6 is recommended: on macOS
+and Linux, 1.19.5's server aborts instead of exiting cleanly when it gets
+a SIGTERM while tai-gui still holds its stdin open. It looks
 for `ppxai-server` on `TAI_PPXAI_SERVER`, then on `PATH`, then in
 `~/.ppxai/bin`. A server without `--owned` stops it with a message; it
 doesn't fall back to an older mode yet.
