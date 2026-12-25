@@ -8,7 +8,8 @@
   Intel build is released and the sharing is decided; the licence file
   waits for ppxai's next release.) (2026-12-25: ppxai 1.19.6 has the
   licence files, but they leave out native libraries; see
-  "Preconditions".) Until then, 0.1.x archives carry tai and
+  "Preconditions".) (2026-12-26: ppxai 1.19.7 closes that gap on macOS and
+  Linux, not on Windows.) Until then, 0.1.x archives carry tai and
   tai-gui only, and users install ppxai themselves (owner, 2026-11-30).
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
@@ -133,6 +134,11 @@ decisions on the ppxai side):
   None of the four notices mentions OpenSSL. Still needed: ppxai's
   collector covers these, or tai adds a notice of its own. The ppxai
   session found the gap and reported it to the owner.)
+  (2026-12-26: ppxai 1.19.7 is released with notices that name these on
+  macOS and Linux, and the Rust crates inside its packages. Its Intel
+  server no longer has `libintl` or other Homebrew libraries, nor lxml,
+  whose wheels carry GNU libiconv. Windows' notice still leaves out
+  Python's own libraries and Microsoft's runtime DLLs.)
 - **Shared data:** tai pins ppxai to one released tag, the version tai
   supports; nothing is promised about ppxai versions mixing in a shared
   `~/.ppxai`, and the pin is what bounds that risk. Moving the pin is a
@@ -140,7 +146,9 @@ decisions on the ppxai side):
   server shares `~/.ppxai` with the user's other ppxai clients.
   (2026-12-25: if tai bundles a server, start from 1.19.6, not 1.19.5:
   tai's contract test passes against it, and it exits cleanly on SIGTERM
-  with stdin still open, where 1.19.5 aborts.)
+  with stdin still open, where 1.19.5 aborts.) (2026-12-26: start from
+  1.19.7 instead: the contract test and the SIGTERM check pass against its
+  released Intel server.)
 
 ## Why this and not the alternatives
 
