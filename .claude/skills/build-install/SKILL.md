@@ -89,6 +89,9 @@ scripts/cargo.sh test --features gui --bin tai-gui
   newest glibc symbol needed is
   `objdump -T target/release/tai-gui | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1`.
   Record that version in the release notes.
+  `strings target/release/tai-gui | grep -c org_kde_kwin` prints 0: code
+  that wayland-protocols-misc generates from an LGPL file isn't linked in,
+  because nothing uses it (vendor/winit/TAI-PATCHES.md, patch 4).
 
 ### 3. Package
 

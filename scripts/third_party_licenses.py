@@ -236,7 +236,8 @@ def zig_components(root: Path) -> list[Crate]:
     which no crate's licence covers: Ghostty's own code, the libraries it
     adds (`src/build/GhosttyZig.zig`: uucode, and wuffs for Kitty images;
     `addSimd` in `src/build/SharedDeps.zig`: simdutf and Highway), and Zig's
-    standard library and compiler_rt. Licence names are those that Ghostty's
+    standard library and compiler_rt, whose maths functions are ported from
+    musl, and the templates simdutf takes from libc++'s headers. Licence names are those that Ghostty's
     `build.zig.zon` files record. Zig unpacks the packages into the
     checkout's `zig-pkg/` when it builds. uucode's package leaves out two
     licences its LICENSE.md names, so `docs/third-party/` holds them, from
@@ -274,6 +275,10 @@ def zig_components(root: Path) -> list[Crate]:
                     package("pkg/wuffs/build.zig.zon", "wuffs")),
         compiled_in("Zig's standard library and compiler_rt", zig_version, "MIT", "https://ziglang.org",
                     [zig / "LICENSE"]),
+        compiled_in("musl's maths functions, in Zig's compiler_rt", "", "MIT", "https://musl.libc.org",
+                    [zig / "lib" / "libc" / "musl" / "COPYRIGHT"]),
+        compiled_in("LLVM libc++ header code, in simdutf", "", "Apache-2.0 WITH LLVM-exception",
+                    "https://libcxx.llvm.org", [zig / "lib" / "libcxx" / "LICENSE.TXT"]),
     ]
 
 
