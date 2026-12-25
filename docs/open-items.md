@@ -52,9 +52,10 @@ done or decided.
   wuffs, a UTF-8 decoder, Zig's runtime or Rust's standard library, and
   list some crates (17 to 39 by platform) without their texts. Its Linux
   tai-gui also has KDE protocol code generated from LGPL-2.1 files, which
-  the notices don't say. Both are fixed for the next release
+  the notices don't say. Both are fixed in 0.1.1, not released yet
   (`scripts/third_party_licenses.py`, winit's patch 4).
-- **Licences on Windows**: check the notices on a Windows host, above all
+- **Licences on Windows**: 0.1.1 is planned without a Windows archive
+  until this is done: check the notices on a Windows host, above all
   the line for Microsoft's C runtime, which is linked statically.
 - **CI**: each platform's host builds its own archive by hand
   (`.claude/skills/build-install`); there's no GitHub Actions build yet.
