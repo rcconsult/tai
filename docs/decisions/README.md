@@ -23,7 +23,7 @@ Status is summarised; the record itself is authoritative.
 | [0015](0015-ime-and-dead-keys.md) | IME and dead keys in tai and tai-gui, through one input model in the core | ✅ Accepted 2026-11-28; implemented 2026-11-28 (tai on Linux X11 only) |
 | [0016](0016-workspace-tabs.md) | Workspace tabs in tai-gui, each a project of its own (layout, chat, runs, terminals) | ✅ Accepted 2026-11-29; implemented (steps 1-4) |
 | [0017](0017-themes.md) | Themes for tai and tai-gui in Ghostty's format, with light and dark | 📝 Proposed 2026-11-29 (draft; light and dark stay until decided) |
-| [0018](0018-bundle-ppxai-server.md) | Bundle ppxai-server with tai-gui in the release archives | 📝 Proposed 2026-11-30 (draft; needs an Intel macOS server and the bundled licences) |
+| [0018](0018-bundle-ppxai-server.md) | Bundle ppxai-server with tai-gui in the release archives | 📝 Proposed 2026-11-30 (draft; needs the licences of the native libraries ppxai-server bundles) |
 
 Numbering is sequential. The next record is `0019`.
 

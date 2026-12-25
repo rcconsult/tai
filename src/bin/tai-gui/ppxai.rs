@@ -3116,9 +3116,8 @@ mod tests {
     /// It needs a ppxai-server with `--owned`, ADR 0018 and unique
     /// conversation names (feature/v1.19.5 at bac85e6e, "fix(session): two
     /// conversations started in the same second get distinct names", or
-    /// later; `TAI_PPXAI_SERVER` picks it). It last passed against 0fad3066,
-    /// "fix(terminal): /terminal with a command says it was sent, not
-    /// typed". It
+    /// later; `TAI_PPXAI_SERVER` picks it). It last passed against the
+    /// released 1.19.6 (its Intel macOS server, 2026-12-25). It
     /// needs a provider that answers, and `execution.collect` not set to
     /// "no". It starts one tool-free run.
     #[test]
