@@ -42,8 +42,8 @@ recommended.
 scripts/cargo.sh run --release
 ```
 
-It needs Rust 1.96 or newer, which the pinned `libghostty-vt` crate
-requires. Always go through `scripts/cargo.sh`. On first use it fetches the Zig
+It needs Rust from [rustup](https://rustup.rs), which installs the version
+`rust-toolchain.toml` pins on first use. Always go through `scripts/cargo.sh`. On first use it fetches the Zig
 version that the pinned Ghostty needs, plus the Ghostty source, into
 `.local/`. The first build takes a few minutes.
 

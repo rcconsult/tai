@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""Write the licence texts of the Rust crates compiled into tai and tai-gui.
+"""Write the licence texts of what's compiled into tai and tai-gui.
 
 MIT and Apache-2.0, the licences of nearly every crate here, ask that their
 text travel with copies of the software, binaries included. This collects
 each crate's licence files from its source, as `cargo metadata` lists the
 crates built for this host with the `gui` feature, and writes one Markdown
 file for a release archive's `third-party/` folder (see
-`.claude/skills/build-install`).
+`.claude/skills/build-install`). It adds what's compiled in beside the crates:
+Ghostty's library with its dependencies and Zig's runtime, and Rust's standard
+library, whose own notice is copied beside OUTPUT.md.
 
 Usage: python scripts/third_party_licenses.py OUTPUT.md
 
-It needs the pinned Ghostty checkout (`.local/ghostty`, which
-`scripts/cargo.sh` fetches) and cargo; `cargo metadata` builds nothing.
+Run it after a build: it reads the pinned Ghostty and Zig (`.local/`, which
+`scripts/cargo.sh` fetches), the packages Zig unpacked while building, and
+rustup's toolchain.
 Identical licence texts are written once, under every crate that carries
 them.
 """
@@ -20,6 +23,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -38,10 +43,10 @@ class Crate:
     texts: list[str] = field(default_factory=list)
 
 
-def host_triple() -> str:
+def host_triple(root: Path) -> str:
     """The host's target triple, from `rustc -vV`."""
     out = subprocess.run(
-        ["rustc", "-vV"], check=True, capture_output=True, text=True
+        ["rustc", "-vV"], check=True, capture_output=True, text=True, cwd=root
     ).stdout
     for line in out.splitlines():
         if line.startswith("host: "):
@@ -100,7 +105,7 @@ def crates(manifest_dir: Path) -> list[Crate]:
     out = subprocess.run(
         [
             "cargo", "metadata", "--format-version", "1", "--features", "gui",
-            "--filter-platform", host_triple(),
+            "--filter-platform", host_triple(manifest_dir),
         ],
         check=True, capture_output=True, text=True, cwd=manifest_dir,
     ).stdout
@@ -121,8 +126,8 @@ def crates(manifest_dir: Path) -> list[Crate]:
     return sorted(found, key=lambda c: (c.name, c.version))
 
 
-def write(found: list[Crate], output: Path) -> None:
-    """One list of crates, then each distinct licence text once."""
+def write(found: list[Crate], compiled: list[Crate], windows: bool, output: Path) -> None:
+    """The crates, the other components, then each distinct licence text once."""
     digests: dict[str, str] = {}
     texts: dict[str, str] = {}
     lines = [
@@ -134,7 +139,8 @@ def write(found: list[Crate], output: Path) -> None:
         "its licence (as its manifest names it) applies in its standard form.",
         "",
     ]
-    for crate in found:
+
+    def line(crate: Crate) -> str:
         refs = []
         for text in crate.texts:
             digest = hashlib.sha256(text.encode()).hexdigest()[:12]
@@ -143,39 +149,115 @@ def write(found: list[Crate], output: Path) -> None:
             refs.append(f"[{digest}](#text-{digest})")
         where = f" — {crate.repository}" if crate.repository else ""
         shipped = ", ".join(refs) if refs else "no licence file in its source"
-        lines.append(f"- **{crate.name} {crate.version}**: {crate.licence}{where} ({shipped})")
-    lines.append("")
-    lines += ghostty_section()
+        name = f"{crate.name} {crate.version}".rstrip()
+        return f"- **{name}**: {crate.licence}{where} ({shipped})"
+
+    lines += [line(crate) for crate in found]
+    lines += ["", "## Also compiled in", ""]
+    lines += [line(component) for component in compiled]
+    if windows:
+        lines.append(
+            "- **Microsoft's C runtime**, linked statically: Microsoft's, distributed under "
+            "the Visual Studio licence terms for Distributable Code."
+        )
+    lines += [
+        "",
+        f"`{RUST_NOTICE}`, beside this file, is the notice Rust ships for its standard",
+        "library and for the crates used to build it.",
+        "",
+    ]
     for digest, text in texts.items():
         lines += [f'<a id="text-{digest}"></a>', f"## Text {digest}", "", "```", text.rstrip(), "```", ""]
     output.write_text("\n".join(lines), encoding="utf-8")
 
 
-def ghostty_section() -> list[str]:
-    """libghostty-vt-sys compiles Ghostty's C, C++ and Zig into a static
-    library, which no crate's licence covers: Ghostty's own licence text,
-    from the pinned checkout `scripts/cargo.sh` builds from, and the code
-    it vendors into that library, with the licences its `build.zig.zon`
-    files record (`pkg/simdutf`, `pkg/highway`, and `uucode`)."""
-    root = Path(__file__).resolve().parent.parent / ".local" / "ghostty"
-    licence = root / "LICENSE"
-    if not licence.is_file():
-        raise RuntimeError(f"no Ghostty checkout at {root}; run scripts/cargo.sh first")
+def zon_hash(zon: Path, name: str) -> str:
+    """The package hash of dependency `name` in a `build.zig.zon`."""
+    found = re.search(
+        r"^\s*\." + re.escape(name) + r" = \.\{[^{}]*?\.hash = \"([^\"]+)\"",
+        zon.read_text(encoding="utf-8"), re.MULTILINE,
+    )
+    if found is None:
+        raise RuntimeError(f"no hash for {name} in {zon}")
+    return found[1]
+
+
+def compiled_in(name: str, version: str, licence: str, repository: str, paths: list[Path]) -> Crate:
+    """A component that's no crate, with the licence files at `paths`."""
+    if not paths:
+        raise RuntimeError(f"no licence file found for {name}")
+    texts = [path.read_text(encoding="utf-8", errors="replace") for path in paths]
+    return Crate(name, version, licence, repository, texts)
+
+
+def zig_components(root: Path) -> list[Crate]:
+    """What libghostty-vt-sys's Zig build compiles into the static library,
+    which no crate's licence covers: Ghostty's own code, the libraries it
+    adds (`src/build/GhosttyZig.zig`: uucode, and wuffs for Kitty images;
+    `addSimd` in `src/build/SharedDeps.zig`: simdutf and Highway), and Zig's
+    standard library and compiler_rt. Licence names are those that Ghostty's
+    `build.zig.zon` files record. Zig unpacks the packages into the
+    checkout's `zig-pkg/` when it builds. uucode's package leaves out two
+    licences its LICENSE.md names, so `docs/third-party/` holds them, from
+    uucode at the commit Ghostty pins (`licenses/`): Unicode's, and that of
+    Bjoern Hoehrmann's decoder, which Ghostty's `UTF8Decoder.zig` is based
+    on too."""
+    kept = root / "docs" / "third-party"
+    ghostty = root / ".local" / "ghostty"
+    zig = root / ".local" / "zig"
+    if not (ghostty / "LICENSE").is_file() or not (zig / "LICENSE").is_file():
+        raise RuntimeError(f"no Ghostty or Zig in {root / '.local'}; run scripts/cargo.sh first")
+
+    def package(zon: str, name: str) -> list[Path]:
+        folder = ghostty / "zig-pkg" / zon_hash(ghostty / zon, name)
+        if not folder.is_dir():
+            raise RuntimeError(f"{name} isn't in {folder}; build tai with scripts/cargo.sh first")
+        return licence_files(folder)
+
+    zig_version = subprocess.run(
+        [str(zig / "zig"), "version"], check=True, capture_output=True, text=True
+    ).stdout.strip()
     return [
-        "## Compiled into libghostty-vt",
-        "",
-        "- **Ghostty** (ghostty-org/ghostty): MIT, text below.",
-        "- **simdutf** (simdutf/simdutf): Apache-2.0 OR MIT.",
-        "- **Highway** (google/highway): Apache-2.0 OR BSD-3-Clause.",
-        "- **uucode**: MIT AND Unicode-3.0.",
-        "",
-        "Their Apache-2.0, MIT and Unicode-3.0 texts are among the texts below.",
-        "",
-        "```",
-        licence.read_text(encoding="utf-8", errors="replace").rstrip(),
-        "```",
-        "",
+        compiled_in("Ghostty", "", "MIT", "https://github.com/ghostty-org/ghostty",
+                    [ghostty / "LICENSE"]),
+        compiled_in("Highway", "", "Apache-2.0 OR BSD-3-Clause", "https://github.com/google/highway",
+                    package("pkg/highway/build.zig.zon", "highway")),
+        compiled_in("simdutf", "", "Apache-2.0 OR MIT", "https://github.com/simdutf/simdutf",
+                    licence_files(ghostty / "pkg" / "simdutf" / "vendor")),
+        compiled_in("uucode", "", "MIT AND Unicode-3.0", "https://github.com/jacobsandlund/uucode",
+                    [*package("build.zig.zon", "uucode"), kept / "unicode-data-LICENSE"]),
+        compiled_in("Bjoern Hoehrmann's UTF-8 decoder", "", "MIT",
+                    "https://bjoern.hoehrmann.de/utf-8/decoder/dfa/",
+                    [kept / "hoehrmann-utf8-decoder-LICENSE"]),
+        compiled_in("wuffs", "", "Apache-2.0 OR MIT", "https://github.com/google/wuffs",
+                    package("pkg/wuffs/build.zig.zon", "wuffs")),
+        compiled_in("Zig's standard library and compiler_rt", zig_version, "MIT", "https://ziglang.org",
+                    [zig / "LICENSE"]),
     ]
+
+
+# The notice that Rust's own build generates for its standard library.
+RUST_NOTICE = "rust-library-COPYRIGHT.html"
+
+
+def rust_library(root: Path) -> tuple[Crate, Path]:
+    """Rust's standard library, and the notice the toolchain ships for it
+    and the crates it's built from. `cargo metadata` doesn't list it."""
+    def rustc(*args: str) -> str:
+        return subprocess.run(
+            ["rustc", *args], check=True, capture_output=True, text=True, cwd=root
+        ).stdout.strip()
+
+    docs = Path(rustc("--print", "sysroot")) / "share" / "doc" / "rust"
+    notice = docs / "COPYRIGHT-library.html"
+    if not notice.is_file():
+        raise RuntimeError(f"no {notice}: use rustup's toolchain (rust-toolchain.toml)")
+    library = compiled_in(
+        "Rust's standard library", rustc("--version").split()[1],
+        "Apache-2.0 OR MIT, with Unicode-3.0 parts", "https://github.com/rust-lang/rust",
+        [docs / "licenses" / "Apache-2.0.txt", docs / "licenses" / "Unicode-3.0.txt"],
+    )
+    return library, notice
 
 
 def main() -> int:
@@ -183,8 +265,12 @@ def main() -> int:
         print(__doc__.strip().splitlines()[0])
         print("usage: python scripts/third_party_licenses.py OUTPUT.md", file=sys.stderr)
         return 2
-    found = crates(Path(__file__).resolve().parent.parent)
-    write(found, Path(sys.argv[1]))
+    root = Path(__file__).resolve().parent.parent
+    output = Path(sys.argv[1])
+    found = crates(root)
+    library, notice = rust_library(root)
+    write(found, [*zig_components(root), library], "windows" in host_triple(root), output)
+    shutil.copyfile(notice, output.parent / RUST_NOTICE)
     missing = [f"{c.name} {c.version}" for c in found if not c.texts]
     print(f"{len(found)} crates, {len(missing)} without a licence file in their source")
     for name in missing:

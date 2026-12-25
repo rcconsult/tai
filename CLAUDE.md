@@ -21,6 +21,8 @@ Always build through `scripts/cargo.sh`, never plain `cargo`. libghostty-vt's bu
 
 `vendor/macroquad` is macroquad 0.4.16 with a clipboard fix, used through `[patch.crates-io]`. Without the fix, macroquad's built-in UI empties the system clipboard on every Ctrl+C. `vendor/macroquad/TAI-PATCHES.md` lists the patches. When bumping macroquad, check whether upstream has fixed issue #546 before dropping the vendored copy.
 
+`rust-toolchain.toml` pins the exact Rust, which rustup installs on first use. Its standard library is compiled into the binaries, and `scripts/third_party_licenses.py` puts the notice that toolchain ships into the archives.
+
 Three pins move together: the `libghostty-vt` git rev in `Cargo.toml` (a libghostty-rs commit, since 0.2.2 lacks `set_resize_pull_scrollback`), `GHOSTTY_COMMIT` in `scripts/fetch-ghostty.sh` (it must equal the crate's `crates/libghostty-vt-sys/build.rs` pin), and `ZIG_VERSION` in `scripts/fetch-zig.sh` (it must match that Ghostty commit's `build.zig.zon` `minimum_zig_version`). `patches/ghostty/` holds upstream fixes backported onto the pin, which `fetch-ghostty.sh` applies; when the pin moves, drop each patch the new pin already contains. The current pin needs none, so the directory doesn't exist.
 
 ## Stack
@@ -66,7 +68,7 @@ These rules come from `../ppxai/CLAUDE.md` and the owner's global `~/.claude/CLA
   - Other apps on libghostty have met the same gaps (IME, grapheme clusters, ConPTY resize, font fallback); `docs/lessons/from-libghostty-projects.md` records what they learned and what licence their code is under.
 - **No release actions without explicit permission each time.** That covers tagging, creating releases, force-pushing, rewriting pushed history and merging to the default branch.
 - **Python code taken from ppxai keeps ppxai's rules:**
-  - Python 3.10+ with type hints, dataclasses, `async` for I/O, and pytest.
+  - Python 3.15+ with type hints, dataclasses, `async` for I/O, and pytest.
   - No function-level internal imports and no `if TYPE_CHECKING:`. Break import cycles with a `Protocol` in a leaf module instead (see ppxai's `docs/patterns/protocol-dependency-inversion.md`).
 - **Write down hazards in the repo.** When you find a hazard that's true on any machine, can be confirmed with grep, and changes what someone does, propose recording it in the repo, for example under `docs/lessons/`. Don't commit it without asking. Per-host AI memory doesn't sync between machines.
 

@@ -101,9 +101,10 @@ holds one folder of the same name with:
 - `README.md`, `LICENSE` (MIT), and a `third-party/` folder with
   `fonts/README.md`, the fonts' licence files,
   `docs/third-party/microsoft-terminal-LICENSE` (ConPTY), and
-  `THIRD-PARTY-LICENSES.md`: the licence texts of the Rust crates and of
-  what libghostty-vt compiles in, written for this platform's crates by
-  `scripts/third_party_licenses.py`. It lists the few crates whose
+  `THIRD-PARTY-LICENSES.md`: the licence texts of the Rust crates, of what
+  libghostty-vt compiles in and of Rust's standard library, written for
+  this platform's crates by `scripts/third_party_licenses.py`, which also
+  puts Rust's own notice, `rust-library-COPYRIGHT.html`, beside it. It lists the few crates whose
   sources carry no licence file (egui's among them).
 
 Run from the repository's root, in the same shell as step 1 (it uses

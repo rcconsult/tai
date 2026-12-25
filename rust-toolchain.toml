@@ -1,0 +1,8 @@
+# The exact Rust that tai is built with, on every host: its standard library
+# is compiled into the binaries, so the version also decides which licence
+# notices the archives carry (scripts/third_party_licenses.py). rustup
+# installs it on first use. Cargo.toml's rust-version is the oldest that works.
+[toolchain]
+channel = "1.99.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
