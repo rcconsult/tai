@@ -1,0 +1,224 @@
+{
+  "accesskit 0.24.1": {
+    "commit": "a55d3e1a18bb9ef0e4bccc9083fb13c3e0ad8969",
+    "folder": "accesskit",
+    "repository": "https://github.com/AccessKit/accesskit"
+  },
+  "alloc-stdlib 0.2.4": {
+    "commit": "ae42d22078b98549e987d2f03d12df7b984fde47",
+    "folder": "rust-alloc-no-stdlib",
+    "repository": "https://github.com/dropbox/rust-alloc-no-stdlib"
+  },
+  "block2 0.5.1": {
+    "commit": "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2",
+    "folder": "objc2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "block2 0.6.2": {
+    "commit": "b4167b582b2f75f9a1be75495c41b765344fd03c",
+    "folder": "objc2-2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "clipboard-win 5.4.3": {
+    "commit": "ed27008ae5d1f10cfbb266de039f0fb35fd05a56",
+    "folder": "clipboard-win",
+    "repository": "https://github.com/DoumanAsh/clipboard-win"
+  },
+  "dispatch 0.2.0": {
+    "commit": "82d6c7a5b75dc0c71c3f46f87bb6c16a476f7748",
+    "folder": "rust-dispatch",
+    "repository": "https://github.com/SSheldon/rust-dispatch"
+  },
+  "dispatch2 0.3.1": {
+    "commit": "8852b424193ca41602281b3d7540d7c8ed51e49a",
+    "folder": "objc2-3",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "ecolor 0.36.2": {
+    "commit": "49682f8baa058bf49e011035cfbd6e825f88a5ef",
+    "folder": "egui",
+    "repository": "https://github.com/emilk/egui"
+  },
+  "eframe 0.36.2": {
+    "commit": "49682f8baa058bf49e011035cfbd6e825f88a5ef",
+    "folder": "egui",
+    "repository": "https://github.com/emilk/egui"
+  },
+  "egui 0.36.2": {
+    "commit": "49682f8baa058bf49e011035cfbd6e825f88a5ef",
+    "folder": "egui",
+    "repository": "https://github.com/emilk/egui"
+  },
+  "egui-wgpu 0.36.2": {
+    "commit": "49682f8baa058bf49e011035cfbd6e825f88a5ef",
+    "folder": "egui",
+    "repository": "https://github.com/emilk/egui"
+  },
+  "egui-winit 0.36.2": {
+    "commit": "49682f8baa058bf49e011035cfbd6e825f88a5ef",
+    "folder": "egui",
+    "repository": "https://github.com/emilk/egui"
+  },
+  "egui_extras 0.36.2": {
+    "commit": "49682f8baa058bf49e011035cfbd6e825f88a5ef",
+    "folder": "egui",
+    "repository": "https://github.com/emilk/egui"
+  },
+  "egui_glow 0.36.2": {
+    "commit": "49682f8baa058bf49e011035cfbd6e825f88a5ef",
+    "folder": "egui",
+    "repository": "https://github.com/emilk/egui"
+  },
+  "emath 0.36.2": {
+    "commit": "49682f8baa058bf49e011035cfbd6e825f88a5ef",
+    "folder": "egui",
+    "repository": "https://github.com/emilk/egui"
+  },
+  "epaint 0.36.2": {
+    "commit": "49682f8baa058bf49e011035cfbd6e825f88a5ef",
+    "folder": "egui",
+    "repository": "https://github.com/emilk/egui"
+  },
+  "gl_generator 0.14.0": {
+    "commit": "ea503e8d5fb6d73c6030e6191ce738cd3bf3433e",
+    "folder": "gl-rs",
+    "repository": "https://github.com/brendanzab/gl-rs"
+  },
+  "khronos_api 3.1.0": {
+    "commit": "f150967b1c44ae888e6676f93f639ebc82771bdc",
+    "folder": "gl-rs",
+    "repository": "https://github.com/brendanzab/gl-rs"
+  },
+  "macroquad 0.4.16": {
+    "commit": "139ec08a38096161291792313ef5803fc4f0e37b",
+    "folder": "macroquad",
+    "for": "the ProggyClean font it embeds",
+    "repository": "https://github.com/bluescan/proggyfonts"
+  },
+  "malloc_buf 0.0.6": {
+    "commit": "d9a3e539642bd90e07df458d226b19cdfa606863",
+    "folder": "malloc_buf",
+    "repository": "https://github.com/SSheldon/malloc_buf"
+  },
+  "objc-sys 0.3.5": {
+    "commit": "4fc083f1c6d6784577e38b0ee8dbd344481e2fd2",
+    "folder": "objc2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2 0.5.3": {
+    "commit": "5237cbf081d04ef75a1f6a207b4018e7c1ae7438",
+    "folder": "objc2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2 0.6.5": {
+    "commit": "d7d2fa23ceaa5e6096c923b081040e5d81b3b9df",
+    "folder": "objc2-2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-app-kit 0.2.2": {
+    "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+    "folder": "objc2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-app-kit 0.3.2": {
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "folder": "objc2-4",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-core-data 0.2.2": {
+    "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+    "folder": "objc2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-core-foundation 0.3.2": {
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "folder": "objc2-4",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-core-graphics 0.3.2": {
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "folder": "objc2-4",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-core-image 0.2.2": {
+    "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+    "folder": "objc2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-core-text 0.3.2": {
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "folder": "objc2-4",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-encode 4.1.0": {
+    "commit": "8d214f5477365ffcbcbb7de058c86ed9a518efb7",
+    "folder": "objc2-2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-foundation 0.2.2": {
+    "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+    "folder": "objc2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-foundation 0.3.2": {
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "folder": "objc2-5",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-io-surface 0.3.2": {
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "folder": "objc2-4",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-metal 0.2.2": {
+    "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+    "folder": "objc2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-metal 0.3.2": {
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "folder": "objc2-4",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-quartz-core 0.2.2": {
+    "commit": "e282618be4c3a3b9542957e0c8540e9588472ce8",
+    "folder": "objc2",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-quartz-core 0.3.2": {
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "folder": "objc2-4",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "objc2-uniform-type-identifiers 0.3.2": {
+    "commit": "7b1abfd750a2cacaea71d6a56ecfb83cb7de560b",
+    "folder": "objc2-4",
+    "repository": "https://github.com/madsmtm/objc2"
+  },
+  "profiling 1.0.18": {
+    "commit": "8271551172eb6fa4cba47369aedd93790c623df9",
+    "folder": "profiling",
+    "repository": "https://github.com/aclysma/profiling"
+  },
+  "quad-rand 0.2.3": {
+    "commit": "e110e57ea050a48c6a04d821fa3963c3b6d0f9d0",
+    "folder": "quad-rand",
+    "repository": "https://github.com/not-fl3/quad-rand"
+  },
+  "quantette 0.6.0": {
+    "commit": "066855ad3efb4143c3b901c812f80b9b17f8f303",
+    "folder": "quantette",
+    "repository": "https://github.com/IanManske/quantette"
+  },
+  "spirv 0.4.0+sdk-1.4.341.0": {
+    "commit": "8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4",
+    "folder": "gl-rs",
+    "repository": "https://github.com/gfx-rs/rspirv"
+  },
+  "syntect 5.3.0": {
+    "commit": "e4670846ecf16d8832db6c43d531bec466214e27",
+    "folder": "syntect",
+    "for": "the syntaxes and themes it embeds, from its testdata submodules at this commit",
+    "repository": "https://github.com/trishume/syntect"
+  }
+}

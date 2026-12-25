@@ -89,6 +89,9 @@ scripts/cargo.sh test --features gui --bin tai-gui
   newest glibc symbol needed is
   `objdump -T target/release/tai-gui | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1`.
   Record that version in the release notes.
+  `strings target/release/tai-gui | grep -c org_kde_kwin` prints 0: code
+  that wayland-protocols-misc generates from an LGPL file isn't linked in,
+  because nothing uses it (vendor/winit/TAI-PATCHES.md, patch 4).
 
 ### 3. Package
 
@@ -101,10 +104,13 @@ holds one folder of the same name with:
 - `README.md`, `LICENSE` (MIT), and a `third-party/` folder with
   `fonts/README.md`, the fonts' licence files,
   `docs/third-party/microsoft-terminal-LICENSE` (ConPTY), and
-  `THIRD-PARTY-LICENSES.md`: the licence texts of the Rust crates and of
-  what libghostty-vt compiles in, written for this platform's crates by
-  `scripts/third_party_licenses.py`. It lists the few crates whose
-  sources carry no licence file (egui's among them).
+  `THIRD-PARTY-LICENSES.md`: the licence texts of the Rust crates, of what
+  libghostty-vt compiles in and of Rust's standard library, written for
+  this platform's crates by `scripts/third_party_licenses.py`, which also
+  puts Rust's own notice, `rust-library-COPYRIGHT.html`, beside it. It stops
+  the packaging when a crate has no licence text: add the text to
+  `docs/third-party/crates/`, from the crate's repository at the commit its
+  package records (`.cargo_vcs_info.json`).
 
 Run from the repository's root, in the same shell as step 1 (it uses
 `version`, `os`, `ext` and `name`). It stops at the first failure, and

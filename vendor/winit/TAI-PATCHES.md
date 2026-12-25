@@ -27,5 +27,12 @@ text the macOS text input system hands over with no key (ADR 0015).
    and dictation, as in any Mac app; the menu-bar item needs the title
    too, or AppKit leaves the menu empty. It has no items of its own, so no
    key equivalent takes Cmd+C/V/X/A from the app.
+4. Linux, Wayland: KDE's window blur is gone, with the
+   `wayland-protocols-plasma` crate only it used
+   (`types/kwin_blur.rs`, `state.rs`, `window/state.rs`, `Cargo.toml`).
+   That crate generates code from KDE's protocol files, `blur.xml` among
+   them, which are LGPL-2.1-or-later, and tai-gui links it statically. tai
+   uses no blur; `set_blur` now only logs, as it did on a compositor
+   without the protocol.
 
 Drop a patch once a winit release that eframe uses does the same.
