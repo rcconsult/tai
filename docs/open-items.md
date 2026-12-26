@@ -50,9 +50,11 @@ done or decided.
   2026-12-26): the tested `ppxai-server` beside tai-gui on all three
   platforms, so the chat works out of the box. Waits for a ppxai release
   with a complete Windows notice: 1.19.7's leaves out Python's own
-  libraries and Microsoft's runtime DLLs. To do in tai: a pinned fetch
-  script, tai-gui's search order, packaging with the server's licences,
-  and the contract test against the pinned server on each platform.
+  libraries and Microsoft's runtime DLLs. Done in tai: a pinned fetch
+  script (`scripts/fetch-ppxai.sh`, at 1.19.7 for development), tai-gui
+  looking beside itself first, and packaging with the server's licences.
+  To do: pin that ppxai release, and run the contract test against the
+  pinned server on each platform.
 - **0.1.0's licence notices are incomplete**: its archives don't name
   wuffs, a UTF-8 decoder, Zig's runtime or Rust's standard library, and
   list some crates (17 to 39 by platform) without their texts. Its Linux
