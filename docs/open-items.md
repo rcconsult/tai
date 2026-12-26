@@ -6,12 +6,6 @@ done or decided.
 
 ## Waiting for a decision
 
-- **Themes** ([ADR 0017](decisions/0017-themes.md), a draft): Ghostty's
-  theme format, a tai config file, light and dark for terminals and
-  tai-gui. Open: how many themes to bundle, and whether tai gets a config
-  file now. Until it's decided, tai-gui stays with light and dark as egui
-  gives them, and on Linux its panes are always dark (winit reports no
-  system theme there).
 - **Web app view (PWA)**: showing a web app, or one with a Python or
   JS/TS backend, inside tai-gui, as ppxai's web app does with its
   `/preview` routes. Options considered: a webview in a tab or a window,
@@ -22,6 +16,15 @@ done or decided.
 - **Images the shell draws**: a dropped image drawn through tai's shell
   integration (a widget that asks tai to draw it and gets a fresh prompt
   below it), instead of rows inserted above the prompt.
+
+## Accepted, being built
+
+- **Themes** ([ADR 0017](decisions/0017-themes.md), accepted 2026-12-26):
+  Ghostty's theme format with two bundled themes and a tai config file
+  (step 1), following the desktop's light or dark setting (step 2), and
+  tai-gui's View > Theme (step 3). Until step 2, tai-gui's panes are always
+  dark on Linux (winit reports no system theme there). 0.2.0 doesn't wait
+  for it.
 
 ## Small parity items (ppxai's web app)
 

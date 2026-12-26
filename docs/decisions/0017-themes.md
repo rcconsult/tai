@@ -1,10 +1,10 @@
 # ADR 0017: Themes for tai and tai-gui, in Ghostty's format, with light and dark
 
-- **Status:** Proposed 2026-11-29; recorded as a draft, not yet decided.
-  Until it is, tai-gui stays with light and dark as egui gives them, and
-  terminals keep libghostty-vt's default colours (owner, 2026-11-29). Open
-  questions: how many themes to bundle (two, or Ghostty's ~400), and
-  whether tai gets a config file now. Reviewed from the sources by the
+- **Status:** Accepted 2026-12-26 (owner), proposed 2026-11-29. The two
+  open questions are settled as drafted: tai bundles two themes, not
+  Ghostty's whole set, and gets a config file now. The light theme is
+  GitHub Light Default, and terminals follow a light desktop even with no
+  config (decision 4). Reviewed from the sources by the
   macOS session (appearance detection, winit's theme events, the config
   folder) and the Linux session (winit's missing theme on Linux, the
   portal's versions, values and failures, the config folder); their
@@ -99,11 +99,17 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
 4. **Where themes come from.** By name from `<config folder>/themes/`, or
    by absolute path, as Ghostty. tai bundles two (`themes/` in the repo,
    compiled in): **tai dark**, which is libghostty-vt's current defaults,
-   so nothing changes for anyone who sets nothing, and **tai light**, one
-   light theme from iTerm2-Color-Schemes (MIT), named in the theme file
-   with its source and licence. With no config, tai uses `light:tai
-   light,dark:tai dark` under `window-theme = system`. Users who want
-   Ghostty's 400 can copy the files into `themes/`; tai doesn't ship them.
+   and **tai light**, which is GitHub Light Default as Ghostty's theme
+   archive has it (from primer/github-vscode-theme, MIT, converted by
+   iTerm2-Color-Schemes, MIT), named in the theme file with its source and
+   licence. With no config, tai uses `light:tai light,dark:tai dark` under
+   `window-theme = system`. So on a dark desktop nothing changes for anyone
+   who sets nothing, but from step 2 **on a light desktop the terminals
+   turn light**, and on Linux so do they and tai-gui's panes where the
+   desktop states no preference (decision 5). `window-theme = dark` keeps
+   the old look; the release notes say both. Users who want more of
+   Ghostty's themes can copy the files into `themes/`; tai doesn't ship
+   them.
 
 5. **Light or dark: the OS decides unless told, and both follow it live.**
    - **Windows and macOS.** tai-gui takes the OS setting from egui
@@ -165,9 +171,17 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
 - **Colours only in theme files**, where Ghostty takes any key. A theme
   file is something users download; limiting it to colours removes the
   risk Ghostty documents, at no cost to what themes are for.
-- **Two bundled themes, not 400.** Each is small, but 400 files are
-  upstream's to curate and update. Copying a file is enough for anyone who
-  wants more. A dark default equal to today's keeps step 1 invisible.
+- **Two bundled themes, not all of Ghostty's.** The pinned Ghostty's
+  archive has 890 files (2026-12-26), about 120 KB compressed, so size
+  isn't the reason. The files are upstream's to curate and update, the
+  archive has no licence file, and the collection's licence says each
+  theme's copyright is its author's. Copying a file is enough for anyone
+  who wants more; all 890 use only the keys tai reads. A dark default equal
+  to today's keeps step 1 invisible.
+- **GitHub Light Default as the light theme.** Its weakest normal colour
+  (palette 1 to 6) has a contrast of 4.9 against the background, where
+  Catppuccin Latte has 2.3 and Ghostty's Builtin Light 2.1, and its author
+  publishes it under MIT.
 - **A config file now**, rather than more environment variables: themes
   name files and pairs, which environment variables carry badly, and
   ADR 0011's list (keys, fonts) will need the same file.
@@ -177,6 +191,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
 
 ## Accepted risks
 
+- **An upgrade changes the terminals of people on a light desktop** who set
+  nothing. That's the point of following the desktop; the release notes
+  give the way back.
 - **tai notices an OS theme change up to a second late**, by asking the
   OS about once a second, where tai-gui hears of it at once. macroquad has
   no theme event.
