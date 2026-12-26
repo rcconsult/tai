@@ -5,11 +5,12 @@ are in `docs/releases/` and on the GitHub release page.
 
 ## 0.1.1 (2026-12-26)
 
-Complete licence notices for macOS and Linux, and no LGPL-derived code in
+Complete licence notices for every platform, and no LGPL-derived code in
 the Linux `tai-gui`. In `tai-gui`, Ctrl+Shift+T (Cmd+T on macOS) opens a
 terminal, and View hides and shows Files, Chat and Preview. ppxai 1.19.7 is
-recommended. Archives for macOS 12+ (Intel) and Linux (x86_64, glibc
-2.35+); Windows stays on 0.1.0 for now.
+recommended. Archives for Windows 11 (x86_64), macOS 12+ (Intel) and Linux
+(x86_64, glibc 2.35+). The Windows archive was added after the tag, with
+the same app code.
 [Notes](docs/releases/v0.1.1.md).
 
 ## 0.1.0 (2026-11-30)

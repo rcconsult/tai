@@ -54,8 +54,8 @@ done or decided.
   tai-gui also has KDE protocol code generated from LGPL-2.1 files, which
   the notices don't say. Both are fixed in 0.1.1, released 2026-12-26 for
   macOS and Linux (`scripts/third_party_licenses.py`, winit's patch 4).
-- **Licences on Windows**: 0.1.1 has no Windows archive yet. The notices
-  are checked on a Windows host: they now carry Windows Terminal's notice
+- **Licences on Windows**: 0.1.1's Windows archive is built after the tag,
+  with the notices checked: they carry Windows Terminal's notice
   for ConPTY and name Microsoft's STL instead of libc++. Windows builds
   use Visual Studio Community 2026, whose terms allow building open-source
   applications (owner agreed to them for tai, 2026-12-26). Still open:
