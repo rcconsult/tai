@@ -51,7 +51,7 @@ done or decided.
   fetch script (`scripts/fetch-ppxai.sh`, at 1.19.8, whose notices cover
   Windows too), tai-gui looking beside itself first, and packaging with
   the server's licences. The contract test passes against the pinned
-  server on Windows. To do: the same on macOS and Linux.
+  server on Windows, macOS (Intel) and Linux. To do: the 0.2.0 archives.
 - **0.1.0's licence notices are incomplete**: its archives don't name
   wuffs, a UTF-8 decoder, Zig's runtime or Rust's standard library, and
   list some crates (17 to 39 by platform) without their texts. Its Linux
