@@ -3,7 +3,7 @@
 - **Status:** Accepted 2026-12-26 (owner): `ppxai-server` is bundled from
   tai 0.2.0, on Windows, macOS and Linux together, pinned to the first
   ppxai release whose Windows notice is complete too. Being
-  implemented, against 1.19.7 until that release is out.
+  implemented, pinned to 1.19.8 (2026-12-26).
   Proposed 2026-11-30 as a draft, when
   three things had to be settled before it could be accepted: an Intel
   macOS build of `ppxai-server`, the licence texts of what that binary
@@ -143,6 +143,10 @@ decisions on the ppxai side):
   server no longer has `libintl` or other Homebrew libraries, nor lxml,
   whose wheels carry GNU libiconv. Windows' notice still leaves out
   Python's own libraries and Microsoft's runtime DLLs.)
+  (2026-12-26: ppxai 1.19.8 closes that too, and adds texts that some
+  packages leave out. In tai's check of the four released servers, every
+  component in a notice's contents list has its text. ppxai's own check
+  works per file, so a library compiled into another package's file could still be missed.)
 - **Shared data:** tai pins ppxai to one released tag, the version tai
   supports; nothing is promised about ppxai versions mixing in a shared
   `~/.ppxai`, and the pin is what bounds that risk. Moving the pin is a
