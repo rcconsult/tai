@@ -33,13 +33,14 @@ mod polled {
             }
         }
 
-        /// Asks again if the last answer is `max_age` old.
-        pub fn is_dark(&mut self, max_age: Duration) -> bool {
+        /// Asks again if the last answer is `max_age` old. Always Some here;
+        /// on Linux the answer may still be to come.
+        pub fn is_dark(&mut self, max_age: Duration) -> Option<bool> {
             if self.asked.elapsed() >= max_age {
                 self.dark = ask();
                 self.asked = Instant::now();
             }
-            self.dark
+            Some(self.dark)
         }
     }
 
@@ -92,11 +93,7 @@ mod polled {
 #[cfg(all(unix, not(target_os = "macos")))]
 mod portal {
     use std::{
-        sync::{
-            Arc,
-            atomic::{AtomicBool, Ordering},
-            mpsc,
-        },
+        sync::{Arc, Mutex, PoisonError, mpsc},
         time::Duration,
     };
 
@@ -110,44 +107,52 @@ mod portal {
     const FIRST_ANSWER: Duration = Duration::from_millis(300);
 
     pub struct Desktop {
-        dark: Arc<AtomicBool>,
+        /// None until the portal answers or fails.
+        dark: Arc<Mutex<Option<bool>>>,
     }
 
     impl Desktop {
         /// `on_change` runs on the portal's thread after each change.
         pub fn new(on_change: impl Fn() + Send + 'static) -> Self {
-            let dark = Arc::new(AtomicBool::new(true));
+            let dark = Arc::new(Mutex::new(None));
             let (answered, first) = mpsc::channel();
             let shared = Arc::clone(&dark);
             let spawned = std::thread::Builder::new()
                 .name("appearance".into())
                 .spawn(move || {
-                    let result = zbus::block_on(watch(|is_dark| {
-                        let changed = shared.swap(is_dark, Ordering::Relaxed) != is_dark;
+                    let mut report = |is_dark| {
+                        let before = shared
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .replace(is_dark);
                         let _ = answered.send(());
-                        if changed {
+                        if before != Some(is_dark) {
                             on_change();
                         }
-                    }));
-                    if let Err(e) = result {
+                    };
+                    if let Err(e) = zbus::block_on(watch(&mut report)) {
                         tracing::info!("no light or dark setting from the desktop's portal: {e}");
+                        report(true);
                     }
                 });
             match spawned {
-                // An error means no answer: a timeout, or the thread ended.
+                // An error is a timeout: the answer is still to come.
                 Ok(_) => drop(first.recv_timeout(FIRST_ANSWER)),
                 Err(e) => tracing::warn!("the appearance thread didn't start: {e}"),
             }
             Self { dark }
         }
 
-        /// The portal tells of each change, so no answer is ever old.
-        pub fn is_dark(&mut self, _max_age: Duration) -> bool {
-            self.dark.load(Ordering::Relaxed)
+        /// None while the portal hasn't answered: not dark yet, so whoever
+        /// asks keeps the look there is. The portal tells of each change,
+        /// so no answer is ever old.
+        pub fn is_dark(&mut self, _max_age: Duration) -> Option<bool> {
+            *self.dark.lock().unwrap_or_else(PoisonError::into_inner)
         }
     }
 
-    /// Report the setting, then each change of it, until the bus goes.
+    /// Report the setting, dark if the portal gives none, then each change
+    /// of it, until the bus goes.
     async fn watch(mut report: impl FnMut(bool)) -> zbus::Result<()> {
         let bus = Connection::session().await?;
         let settings = Proxy::new(
@@ -167,13 +172,12 @@ mod portal {
             answer = settings.call("Read", &(NAMESPACE, KEY)).await;
         }
         match answer {
-            Ok(value) => {
-                if let Some(dark) = is_dark(&value) {
-                    report(dark);
-                }
-            }
+            Ok(value) => report(is_dark(&value).unwrap_or(true)),
             // A portal without the setting now may still gain it.
-            Err(e) => tracing::info!("the desktop's portal gave no light or dark setting: {e}"),
+            Err(e) => {
+                tracing::info!("the desktop's portal gave no light or dark setting: {e}");
+                report(true);
+            }
         }
         while let Some(change) = changes.next().await {
             let body = change.body();

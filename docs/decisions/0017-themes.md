@@ -134,9 +134,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
      wrapped twice). 1 is dark; 2 and 0 ("no preference", GNOME's default
      appearance) are light, as Ghostty reads libadwaita's
      (`src/apprt/gtk/class/application.zig` at 108cacb1). Only no answer
-     at all (no session bus, no portal, `NotFound`, an error, or no reply
-     within a few hundred milliseconds; a cold portal took over 20 s) is
-     dark. tai-gui applies it with `egui::Context::set_theme`. The D-Bus
+     at all (no session bus, no portal, `NotFound` or an error) is dark.
+     Until a reply comes (a cold portal took over 20 s), the look there is
+     stays: dark at the start, after a wait of a few hundred milliseconds. tai-gui applies it with `egui::Context::set_theme`. The D-Bus
      client is zbus, a Linux-only dependency, the first either binary has.
      (zbus 6 dropped its blocking API, so the thread runs the async one in
      `zbus::block_on`.)
@@ -152,7 +152,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    menu): Cmd+Shift+L on macOS, Ctrl+Shift+L elsewhere, which Ghostty's
    defaults leave free. From the desktop's look it goes to the other one,
    then to the first held fast, then back to the desktop's, so the first
-   press always shows. tai's title bar keeps the OS's look. The window's own appearance follows through egui's
+   press always shows. tai's title bar keeps the OS's look, and so does
+   tai-gui's on Wayland without server-side decorations (GNOME), where
+   winit draws its own frame and can't colour it (popos-tai). The window's own appearance follows through egui's
    `ViewportCommand::SetTheme`; System sends `SystemDefault`, which clears
    it, because winit stops reporting the OS's changes to a window that has
    its own appearance (winit 0.30.13,

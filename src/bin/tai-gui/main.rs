@@ -543,7 +543,9 @@ impl App {
             });
             // Asked on every frame: egui draws one when the OS says its
             // setting changed (Windows, macOS), and none while idle.
-            theme::follow(desktop.is_dark(std::time::Duration::ZERO));
+            if let Some(dark) = desktop.is_dark(std::time::Duration::ZERO) {
+                theme::follow(dark);
+            }
         }
         let theme = theme::current();
         ctx.set_theme(if theme.dark {

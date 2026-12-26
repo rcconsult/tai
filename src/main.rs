@@ -666,11 +666,10 @@ fn follow_desktop(desktop: &mut Option<appearance::Desktop>) -> bool {
     /// How often macOS and Windows are asked.
     const INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
     theme::current().window == config::WindowTheme::System
-        && theme::follow(
-            desktop
-                .get_or_insert_with(|| appearance::Desktop::new(|| {}))
-                .is_dark(INTERVAL),
-        )
+        && desktop
+            .get_or_insert_with(|| appearance::Desktop::new(|| {}))
+            .is_dark(INTERVAL)
+            .is_some_and(theme::follow)
 }
 
 /// Copy the selection to the clipboard. Does nothing without a selection.
