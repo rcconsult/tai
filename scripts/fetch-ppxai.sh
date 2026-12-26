@@ -6,35 +6,31 @@
 # The version is the one tai's contract test last passed against. Change it
 # together with every hash below: the servers' and licence archives' are the
 # digests GitHub shows for the release's assets.
-#
-# 1.19.7 is for development only. Its Windows notice leaves out Python's own
-# libraries and Microsoft's runtime DLLs, and ADR 0018 ships only a release
-# whose notices are complete on every platform.
 set -eu
 
-PPXAI_VERSION="1.19.7"
+PPXAI_VERSION="1.19.8"
 LICENSE_SHA256="1af6e4b7978807be6fe1f76bfee0ace9125ecd211604e5eb0a775e3d29adb317"
 # ppxai's release keeps the Intel Mac's notices in an archive of their own.
 notices="ppxai-$PPXAI_VERSION-third-party-licenses.zip"
-NOTICES_SHA256="da23b3bd3a9e76de5daa31e15554c254d844e40e528e91d1dcbd3cfc1dabd996"
+NOTICES_SHA256="a4913c9f32806a25d43a884c2ef3394233d4d29d2d117d858da0549e087b784d"
 
 name=ppxai-server
 case "$(uname -s)-$(uname -m)" in
     Linux-x86_64)
         asset=ppxai-server-linux-amd64
-        SERVER_SHA256="0a263c611553cd4ea991cb120e26ba2f8cc7bb24181b43e127bb981fa1d88fc1" ;;
+        SERVER_SHA256="6ab365e847c46b3f6a105131a49792fb7410e7142e840d2da278617c4346ce0c" ;;
     Darwin-x86_64)
         asset=ppxai-server-macos-intel
-        SERVER_SHA256="553e708185d08d209df7fae5bfc7946971c5ada8fa25797e5eeedebb13e1bce8"
+        SERVER_SHA256="f04ef05efd2ffaaf24af5d259eb6da561d934541e1878dfce9536ae1deade199"
         notices="ppxai-$PPXAI_VERSION-macos-intel-third-party-licenses.zip"
-        NOTICES_SHA256="d7d7d44a53fc34c622bdf550b88752cb405c6e3eadc59c104525d79b6a4c10e0" ;;
+        NOTICES_SHA256="8d607fa44cdd54253c96c21f937ddb4e9a389962df7c54a2dd134cbc92d276d2" ;;
     Darwin-arm64)
         asset=ppxai-server-macos-arm64
-        SERVER_SHA256="325bdfb2b3474e3981ce8f96700d92edd0f553f16df1fad1fc182835bef330d7" ;;
+        SERVER_SHA256="3ba31e90bc2fcaf9068b20f9a4c104f7ae922a65e2e5380783fedece88455aa4" ;;
     MINGW*-x86_64 | MSYS*-x86_64)
         asset=ppxai-server-windows.exe
         name=ppxai-server.exe
-        SERVER_SHA256="8a86fb3e2984573cad93b3462a72dcb1bc0d21ef4368ed6fa0950e7c3ac75e63" ;;
+        SERVER_SHA256="3d71685aab110124e571675a3debcb48c7367ea751a8e0273a3b229473df8455" ;;
     *)
         # tai-gui still finds a server the user installed.
         echo "ppxai releases no server for $(uname -s) $(uname -m); none fetched" >&2
