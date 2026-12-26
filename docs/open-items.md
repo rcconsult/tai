@@ -52,11 +52,14 @@ done or decided.
   wuffs, a UTF-8 decoder, Zig's runtime or Rust's standard library, and
   list some crates (17 to 39 by platform) without their texts. Its Linux
   tai-gui also has KDE protocol code generated from LGPL-2.1 files, which
-  the notices don't say. Both are fixed in 0.1.1, not released yet
-  (`scripts/third_party_licenses.py`, winit's patch 4).
-- **Licences on Windows**: 0.1.1 is planned without a Windows archive
-  until this is done: check the notices on a Windows host, above all
-  the line for Microsoft's C runtime, which is linked statically.
+  the notices don't say. Both are fixed in 0.1.1, released 2026-12-26 for
+  macOS and Linux (`scripts/third_party_licenses.py`, winit's patch 4).
+- **Licences on Windows**: 0.1.1 has no Windows archive yet. The notices
+  are checked on a Windows host: they now carry Windows Terminal's notice
+  for ConPTY and name Microsoft's STL instead of libc++. Still open: which
+  Visual Studio licence covers the Windows builds, and whether Microsoft's
+  terms for Distributable Code apply to its C runtime, which is linked
+  statically and isn't on their list of files.
 - **CI**: each platform's host builds its own archive by hand
   (`.claude/skills/build-install`); there's no GitHub Actions build yet.
 - **macOS**: Intel builds only, unsigned and not notarized; Apple Silicon

@@ -103,7 +103,8 @@ holds one folder of the same name with:
 - on Windows, `conpty.dll` and `OpenConsole.exe`;
 - `README.md`, `LICENSE` (MIT), and a `third-party/` folder with
   `fonts/README.md`, the fonts' licence files,
-  `docs/third-party/microsoft-terminal-LICENSE` (ConPTY), and
+  `docs/third-party/microsoft-terminal-LICENSE` (ConPTY), on Windows also
+  `microsoft-terminal-NOTICE.md` (the third-party code in ConPTY), and
   `THIRD-PARTY-LICENSES.md`: the licence texts of the Rust crates, of what
   libghostty-vt compiles in and of Rust's standard library, written for
   this platform's crates by `scripts/third_party_licenses.py`, which also
@@ -132,6 +133,7 @@ rm -rf "dist/$name" && mkdir -p "dist/$name/third-party/fonts"
 cp "target/release/tai$ext" "target/release/tai-gui$ext" README.md LICENSE "dist/$name/"
 if [ "$os" = windows ]; then
   cp target/release/conpty.dll target/release/OpenConsole.exe "dist/$name/"
+  cp docs/third-party/microsoft-terminal-NOTICE.md "dist/$name/third-party/"
 fi
 cp fonts/README.md fonts/*LICENSE* fonts/OFL.txt fonts/SymbolsNerdFont-README.md "dist/$name/third-party/fonts/"
 cp docs/third-party/microsoft-terminal-LICENSE "dist/$name/third-party/"

@@ -198,8 +198,9 @@ def write(found: list[Crate], compiled: list[Crate], windows: bool, output: Path
     lines += [line(component) for component in compiled]
     if windows:
         lines.append(
-            "- **Microsoft's C runtime**, linked statically: Microsoft's, distributed under "
-            "the Visual Studio licence terms for Distributable Code."
+            "- **Microsoft's C runtime**, from Visual Studio's C++ tools and the Windows "
+            "SDK, linked statically: copyright Microsoft Corporation, under Microsoft's "
+            "licence terms for those products."
         )
     lines += [
         "",
@@ -231,13 +232,17 @@ def compiled_in(name: str, version: str, licence: str, repository: str, paths: l
     return Crate(name, version, licence, repository, texts)
 
 
-def zig_components(root: Path) -> list[Crate]:
+def zig_components(root: Path, windows: bool) -> list[Crate]:
     """What libghostty-vt-sys's Zig build compiles into the static library,
     which no crate's licence covers: Ghostty's own code, the libraries it
     adds (`src/build/GhosttyZig.zig`: uucode, and wuffs for Kitty images;
     `addSimd` in `src/build/SharedDeps.zig`: simdutf and Highway), and Zig's
     standard library and compiler_rt, whose maths functions are ported from
-    musl, and the templates simdutf takes from libc++'s headers. Licence names are those that Ghostty's
+    musl, and the templates simdutf takes from the C++ library's headers:
+    libc++'s, which Zig brings, but Microsoft's STL on Windows, where Ghostty
+    builds for the MSVC ABI without libc++ (`pkg/simdutf/build.zig`). The
+    STL's licence and notice are in `docs/third-party/`, from microsoft/STL
+    at tag vs-2022-17.14. Licence names are those that Ghostty's
     `build.zig.zon` files record. Zig unpacks the packages into the
     checkout's `zig-pkg/` when it builds. uucode's package leaves out two
     licences its LICENSE.md names, so `docs/third-party/` holds them, from
@@ -259,6 +264,17 @@ def zig_components(root: Path) -> list[Crate]:
     zig_version = subprocess.run(
         [str(zig / "zig"), "version"], check=True, capture_output=True, text=True
     ).stdout.strip()
+    if windows:
+        cxx_library = compiled_in(
+            "Microsoft's C++ Standard Library header code, in simdutf", "",
+            "Apache-2.0 WITH LLVM-exception", "https://github.com/microsoft/STL",
+            [kept / "microsoft-stl-LICENSE", kept / "microsoft-stl-NOTICE"],
+        )
+    else:
+        cxx_library = compiled_in(
+            "LLVM libc++ header code, in simdutf", "", "Apache-2.0 WITH LLVM-exception",
+            "https://libcxx.llvm.org", [zig / "lib" / "libcxx" / "LICENSE.TXT"],
+        )
     return [
         compiled_in("Ghostty", "", "MIT", "https://github.com/ghostty-org/ghostty",
                     [ghostty / "LICENSE"]),
@@ -277,8 +293,7 @@ def zig_components(root: Path) -> list[Crate]:
                     [zig / "LICENSE"]),
         compiled_in("musl's maths functions, in Zig's compiler_rt", "", "MIT", "https://musl.libc.org",
                     [zig / "lib" / "libc" / "musl" / "COPYRIGHT"]),
-        compiled_in("LLVM libc++ header code, in simdutf", "", "Apache-2.0 WITH LLVM-exception",
-                    "https://libcxx.llvm.org", [zig / "lib" / "libcxx" / "LICENSE.TXT"]),
+        cxx_library,
     ]
 
 
@@ -321,7 +336,8 @@ def main() -> int:
             print(f"  {crate}", file=sys.stderr)
         return 1
     library, notice = rust_library(root)
-    write(found, [*zig_components(root), library], "windows" in host_triple(root), output)
+    windows = "windows" in host_triple(root)
+    write(found, [*zig_components(root, windows), library], windows, output)
     shutil.copyfile(notice, output.parent / RUST_NOTICE)
     print(f"{len(found)} crates, each with its licence text")
     return 0
