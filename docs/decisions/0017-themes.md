@@ -159,7 +159,7 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    1. `src/theme.rs` and the config reader, with unit tests on Ghostty
       theme files; the two bundled themes; tai and tai-gui apply the theme
       at terminal creation. With no config the screen is unchanged.
-      (2026-12-26, on branch `themes-step1`: `src/config.rs` reads the
+      (Done 2026-12-26, tested on all three platforms: `src/config.rs` reads the
       config and `src/theme.rs` the themes. Until step 2, `window-theme =
       system` means dark for the terminals. `light` and `dark` already set
       tai-gui's panes. Programs that ask for the default foreground and

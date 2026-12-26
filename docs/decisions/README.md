@@ -22,7 +22,7 @@ Status is summarised; the record itself is authoritative.
 | [0014](0014-shared-terminal-core.md) | One terminal core for tai and tai-gui, under `src/term/`, built in five steps | ✅ Accepted 2026-11-27; all five steps merged |
 | [0015](0015-ime-and-dead-keys.md) | IME and dead keys in tai and tai-gui, through one input model in the core | ✅ Accepted 2026-11-28; implemented 2026-11-28 (tai on Linux X11 only) |
 | [0016](0016-workspace-tabs.md) | Workspace tabs in tai-gui, each a project of its own (layout, chat, runs, terminals) | ✅ Accepted 2026-11-29; implemented (steps 1-4) |
-| [0017](0017-themes.md) | Themes for tai and tai-gui in Ghostty's format, with light and dark | ✅ Accepted 2026-12-26; not implemented yet (steps 1-3) |
+| [0017](0017-themes.md) | Themes for tai and tai-gui in Ghostty's format, with light and dark | ✅ Accepted 2026-12-26; step 1 of 3 implemented |
 | [0018](0018-bundle-ppxai-server.md) | Bundle ppxai-server with tai-gui in the release archives | ✅ Accepted 2026-12-26, from 0.2.0 on all three platforms; not implemented, waits for a ppxai release with a complete Windows notice |
 
 Numbering is sequential. The next record is `0019`.
