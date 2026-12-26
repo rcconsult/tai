@@ -12,7 +12,7 @@ use libghostty_vt::{
         PrimaryDeviceAttributes, SecondaryDeviceAttributes,
     },
     mode::Mode,
-    report::SizeReportSize,
+    report::{ColorScheme, SizeReportSize},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -104,9 +104,29 @@ pub fn answer_queries<'alloc, 'cb>(
         })?
         // CSI > q: the application's name.
         .on_xtversion(|_t| Some("tai"))?
-        // CSI ? 996 n: there's no API here to ask the OS for its colour
-        // scheme, so the query goes unanswered rather than guessed.
-        .on_color_scheme(|_t| None)?;
+        // CSI ? 996 n: light or dark, as the theme in use is.
+        .on_color_scheme(|_t| Some(color_scheme()))?;
+    Ok(())
+}
+
+fn color_scheme() -> ColorScheme {
+    if crate::theme::current().dark {
+        ColorScheme::Dark
+    } else {
+        ColorScheme::Light
+    }
+}
+
+/// Give `terminal` the theme's colours after `theme::follow` changed it, and
+/// tell a program that asked to hear of it (mode 2031), as Ghostty does
+/// (`src/termio/Termio.zig`, colorSchemeReport, at 108cacb1).
+pub fn theme_changed(terminal: &mut Terminal, reply: impl FnOnce(&[u8])) -> Result<()> {
+    crate::theme::current().colors.apply(terminal)?;
+    if terminal.mode(Mode::COLOR_SCHEME_REPORT)? {
+        let mut report = [0; 16];
+        let len = color_scheme().encode(&mut report)?;
+        reply(&report[..len]);
+    }
     Ok(())
 }
 
@@ -114,7 +134,7 @@ pub fn answer_queries<'alloc, 'cb>(
 mod tests {
     use std::{cell::RefCell, rc::Rc};
 
-    use super::{answer_queries, new_terminal};
+    use super::{answer_queries, new_terminal, theme_changed};
 
     #[test]
     fn setting_mode_2048_sends_one_size_report() {
@@ -139,6 +159,28 @@ mod tests {
         terminal.resize(100, 30, 9, 18).unwrap();
         let resized = String::from_utf8(std::mem::take(&mut *sent.borrow_mut())).unwrap();
         assert_eq!(resized, "\x1b[48;30;100;540;900t");
+    }
+
+    /// Tests run with no config, whose theme is dark.
+    #[test]
+    fn light_or_dark_is_answered_and_its_changes_reported_on_request() {
+        let mut terminal = new_terminal(80, 24, (10, 20)).unwrap();
+        let sent = Rc::new(RefCell::new(Vec::new()));
+        let s = sent.clone();
+        answer_queries(
+            &mut terminal,
+            move |data| s.borrow_mut().extend_from_slice(data),
+            || ((80, 24), (10, 20)),
+        )
+        .unwrap();
+        terminal.vt_write(b"\x1b[?996n");
+        assert_eq!(*sent.borrow(), b"\x1b[?997;1n");
+        // Unasked, only while the program has mode 2031 set.
+        theme_changed(&mut terminal, |_| panic!("mode 2031 is off")).unwrap();
+        terminal.vt_write(b"\x1b[?2031h");
+        let mut report = Vec::new();
+        theme_changed(&mut terminal, |data| report.extend_from_slice(data)).unwrap();
+        assert_eq!(report, b"\x1b[?997;1n");
     }
 
     #[test]

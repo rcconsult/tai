@@ -135,8 +135,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
      at all (no session bus, no portal, `NotFound`, an error, or no reply
      within a few hundred milliseconds; a cold portal took over 20 s) is
      dark. tai-gui applies it with `egui::Context::set_theme`. The D-Bus
-     client is zbus's blocking API, a Linux-only dependency, the first
-     either binary has.
+     client is zbus, a Linux-only dependency, the first either binary has.
+     (zbus 6 dropped its blocking API, so the thread runs the async one in
+     `zbus::block_on`.)
    - Terminals are re-coloured whenever the mode changes.
    - Both answer the colour-scheme query (CSI ? 996 n) with the mode in
      use, so programs such as pi and Neovim can pick their colours.
@@ -167,7 +168,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
       `cell-foreground` and `cell-background` values aren't read.)
    2. Light and dark: the OS setting in both binaries, followed live
       (the Linux portal reader with zbus, shared), and the colour-scheme
-      query answered.
+      query answered. (Written 2026-12-26: `src/appearance.rs` asks the OS,
+      and `theme::follow` changes the theme. A program that set mode 2031
+      is told of each change, as Ghostty does.)
    3. tai-gui's View > Theme and ppxai's `set_theme`.
 
 ## Why this and not the alternatives

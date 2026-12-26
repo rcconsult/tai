@@ -21,10 +21,9 @@ done or decided.
 
 - **Themes** ([ADR 0017](decisions/0017-themes.md), accepted 2026-12-26):
   Ghostty's theme format with two bundled themes and a tai config file
-  (step 1, done), following the desktop's light or dark setting (step 2), and
-  tai-gui's View > Theme (step 3). Until step 2, tai-gui's panes are always
-  dark on Linux (winit reports no system theme there). 0.2.0 doesn't wait
-  for it.
+  (step 1, done), following the desktop's light or dark setting (step 2, on
+  branch `themes-step2`), and tai-gui's View > Theme (step 3). 0.2.0 doesn't
+  wait for it.
 
 ## Small parity items (ppxai's web app)
 

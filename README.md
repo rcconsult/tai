@@ -133,12 +133,14 @@ background = #101010
 ```
 
 - **`theme`** is one theme, or a light and dark pair. tai bundles `tai dark`
-  (the default) and `tai light` (GitHub Light Default). Other Ghostty theme
+  and `tai light` (GitHub Light Default), its default pair. Other Ghostty theme
   files work too: put them in a `themes` folder beside `config` and name
   them, or give an absolute path. tai reads only a theme's colours.
 - **`window-theme`** is `system`, `light` or `dark`: which of the pair
-  applies, and how `tai-gui`'s panes look. The terminals don't follow the
-  desktop yet: for them, `system` means dark.
+  applies, and how `tai-gui`'s panes look. `system`, the default, follows the
+  desktop's setting, also while tai runs. On Linux that setting comes from
+  the desktop's Settings portal: no preference there means light, and no
+  answer means dark.
 - **The colours** `background`, `foreground`, `cursor-color`, `cursor-text`,
   `selection-background`, `selection-foreground` and `palette = N=#rrggbb`
   override the theme's.

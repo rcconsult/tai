@@ -47,6 +47,7 @@ use crate::fonts::{Coverage, Face, Typeface};
 use crate::pty::{Child, Pty, PtyError};
 use crate::shortcuts::Action;
 
+mod appearance;
 mod cells;
 mod clipboard;
 mod config;
@@ -245,6 +246,13 @@ async fn main() -> Result<()> {
         term::images::install_png_decoder()
     };
 
+    // The desktop's light or dark setting, unless the config picks one.
+    let mut desktop = (theme::current().window == config::WindowTheme::System)
+        .then(|| appearance::Desktop::new(|| {}));
+    if let Some(desktop) = &mut desktop {
+        theme::follow(desktop.is_dark());
+    }
+
     // Create a ghostty virtual terminal with the computed grid, with the
     // options tai and tai-gui share (src/term/setup.rs). It holds all the
     // parsed screen state (cells, cursor, styles, modes) but knows nothing
@@ -311,6 +319,13 @@ async fn main() -> Result<()> {
             if (dims.grid_size(), dims.cell_pixels()) != (grid_size.get(), cell_pixels.get()) {
                 apply_dims(dims, &grid_size, &cell_pixels, &mut terminal, &pty)?;
             }
+        }
+
+        // Follow the desktop from light to dark and back.
+        if let Some(desktop) = &mut desktop
+            && theme::follow(desktop.is_dark())
+        {
+            term::setup::theme_changed(&mut terminal, |report| pty.reply(report))?;
         }
 
         // Do different things based on whether the child process
@@ -849,6 +864,7 @@ impl<'alloc> Renderer<'alloc> {
             ..
         } = grid;
 
+        let theme = theme::current();
         let cursor_color = colors.cursor.unwrap_or(colors.foreground);
         let cols = snapshot.cols()?;
         let mut row_it = self.row_it.update(&snapshot)?;
@@ -888,7 +904,7 @@ impl<'alloc> Renderer<'alloc> {
                 row,
                 &mut self.cell_it,
                 &colors,
-                &theme::current().colors,
+                &theme.colors,
                 coverage,
                 on_row,
                 &preedit_cells,
@@ -1052,7 +1068,12 @@ impl<'alloc> Renderer<'alloc> {
             dims.window_width - w - PADDING,
             dims.window_height - h - PADDING,
         );
-        draw_rectangle(x, y, w, h, color_u8!(40, 40, 40, 230));
+        let (fill, ink) = if theme::current().dark {
+            (color_u8!(40, 40, 40, 230), WHITE)
+        } else {
+            (color_u8!(240, 240, 240, 230), BLACK)
+        };
+        draw_rectangle(x, y, w, h, fill);
         draw_rectangle_lines(x, y, w, h, 1.0, color_u8!(120, 120, 120, 255));
         // Centre the text: offset_y is the distance from its top to its baseline.
         let baseline = y + (h - size.height) / 2.0 + size.offset_y;
@@ -1067,7 +1088,7 @@ impl<'alloc> Renderer<'alloc> {
             baseline,
             dims.font_size,
             dims.dpi_scale,
-            WHITE,
+            ink,
             false,
         );
         // Camera2D::matrix flips y when there's no render target, because

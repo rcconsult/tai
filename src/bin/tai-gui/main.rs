@@ -20,6 +20,9 @@ use egui_dock::{
 
 // Modules shared with the macroquad build. Each is compiled into both
 // binaries; tai-gui uses only part of some.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[path = "../../appearance.rs"]
+mod appearance;
 #[path = "../../cells.rs"]
 #[allow(dead_code)]
 mod cells;
@@ -509,10 +512,39 @@ struct App {
     /// macOS: the app menu's Quit now closes the window (macos_quit.rs).
     #[cfg(target_os = "macos")]
     quit_rerouted: bool,
+    /// Linux: the desktop's light or dark setting, which winit doesn't
+    /// report there. None when the config picks one.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    desktop: Option<appearance::Desktop>,
     engine: engine::Engine,
 }
 
 impl App {
+    /// Follow the desktop from light to dark and back (ADR 0017): the
+    /// terminals everywhere, and the panes where egui doesn't by itself.
+    fn follow_desktop(&mut self, ctx: &egui::Context) {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        let dark = {
+            let Some(desktop) = &mut self.desktop else {
+                return;
+            };
+            let dark = desktop.is_dark();
+            ctx.set_theme(if dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            });
+            dark
+        };
+        #[cfg(any(windows, target_os = "macos"))]
+        let dark = ctx.system_theme() != Some(egui::Theme::Light);
+        if theme::follow(dark) {
+            for terminal in self.terminals.panes_mut() {
+                terminal.theme_changed();
+            }
+        }
+    }
+
     /// `/terminal [alias]`, or a command to type into a terminal (ppxai's
     /// `open_terminal` and `run_shell`), from workspace `w`'s chat, for the
     /// terminal the alias names, or the one that last had the focus in `w`
@@ -1160,6 +1192,7 @@ impl eframe::App for App {
                 self.confirm_quit = Some(busy);
             }
         }
+        self.follow_desktop(ui.ctx());
         // Read the shells' output even while their tabs are hidden.
         for terminal in self.terminals.panes_mut() {
             // The pty's reader wakes egui when output arrives. A frame
@@ -1592,6 +1625,11 @@ fn main() -> eframe::Result {
                 quit_confirmed: false,
                 #[cfg(target_os = "macos")]
                 quit_rerouted: false,
+                #[cfg(all(unix, not(target_os = "macos")))]
+                desktop: (theme::current().window == config::WindowTheme::System).then(|| {
+                    let ctx = cc.egui_ctx.clone();
+                    appearance::Desktop::new(move || ctx.request_repaint())
+                }),
                 stats: FrameStats::new(),
                 engine: engine::Engine::start(cc.egui_ctx.clone()),
             }))
