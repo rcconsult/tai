@@ -20,9 +20,14 @@ explicit go, every time (CLAUDE.md).
 - The working tree is clean, at the commit to ship.
 - The version to ship is in `Cargo.toml` (`[package] version`). The archive
   is named after it.
-- Build only through `scripts/cargo.sh`. It fetches the pinned Zig, Ghostty
-  and (on Windows) ConPTY, and it copies `conpty.dll` and `OpenConsole.exe`
-  into `target/release/`.
+- Build only through `scripts/cargo.sh`. It fetches the pinned Zig, Ghostty,
+  `ppxai-server` and (on Windows) ConPTY, and it copies `ppxai-server`,
+  `conpty.dll` and `OpenConsole.exe` into `target/release/`.
+- For a release, the pinned `ppxai-server` has complete notices on every
+  platform (`scripts/fetch-ppxai.sh` says so if not), and the contract test
+  passes against it on this one:
+  `TAI_PPXAI_SERVER=<repo>/.local/ppxai/ppxai-server scripts/cargo.sh test --features gui --bin tai-gui -- --ignored contract`
+  (`.exe` on Windows). It calls a model.
 - A POSIX shell: Git Bash on Windows, as for every other script here.
 
 ## What the binaries need at run time
@@ -32,9 +37,9 @@ Check these before calling an archive self-contained:
 | Platform | Needs beside the binaries |
 |---|---|
 | Windows | `conpty.dll` and `OpenConsole.exe` in the same folder (ADR 0007). The C runtime is linked in (`.cargo/config.toml`, `crt-static`), so no VC++ runtime is needed. |
-| macOS | Nothing bundled. The binaries are for the build host's architecture only: an Intel build runs on Apple Silicon only under Rosetta. They aren't signed or notarized, so a downloaded copy is quarantined (see "Install"). |
+| macOS | No libraries of its own. The binaries are for the build host's architecture only: an Intel build runs on Apple Silicon only under Rosetta. They aren't signed or notarized, so a downloaded copy is quarantined (see "Install"). |
 | Linux | The system's libraries: glibc at least the build host's version, and the X11 or Wayland, GL/EGL and Vulkan libraries that miniquad and wgpu load. A build on a newer distribution won't run on an older one. |
-| tai-gui, everywhere | `ppxai-server` from a ppxai build with `--owned` (ppxai ADR 0017; ppxai 1.19.5 or later, 1.19.7 recommended), on `PATH`, in `~/.ppxai/bin`, or named by `TAI_PPXAI_SERVER`. Without it, the terminals work; the chat, the Files pane and `/show` need ppxai, and the chat says why it can't start. |
+| tai-gui, everywhere | `ppxai-server` in the same folder, from the ppxai release that `scripts/fetch-ppxai.sh` pins (ADR 0018). `TAI_PPXAI_SERVER` picks another; without one beside it, tai-gui looks on `PATH` and in `~/.ppxai/bin`. With none at all, the terminals work; the chat, the Files pane and `/show` need ppxai, and the chat says why it can't start. |
 
 Fonts and the shell-integration scripts are compiled in, so nothing else
 travels with the binaries.
@@ -99,7 +104,7 @@ The archive is `tai-<version>-<os>-<arch>`: `windows-x86_64.zip`,
 `macos-x86_64.tar.gz` or `macos-arm64.tar.gz`, `linux-x86_64.tar.gz`. It
 holds one folder of the same name with:
 
-- the binaries (`tai`, `tai-gui`; `.exe` on Windows);
+- the binaries (`tai`, `tai-gui`, `ppxai-server`; `.exe` on Windows);
 - on Windows, `conpty.dll` and `OpenConsole.exe`;
 - `README.md`, `LICENSE` (MIT), and a `third-party/` folder with
   `fonts/README.md`, the fonts' licence files,
@@ -111,7 +116,9 @@ holds one folder of the same name with:
   puts Rust's own notice, `rust-library-COPYRIGHT.html`, beside it. It stops
   the packaging when a crate has no licence text: add the text to
   `docs/third-party/crates/`, from the crate's repository at the commit its
-  package records (`.cargo_vcs_info.json`).
+  package records (`.cargo_vcs_info.json`);
+- `third-party/ppxai/`, with ppxai's `LICENSE` and ppxai's own notice for
+  what its one-file server bundles.
 
 Run from the repository's root, in the same shell as step 1 (it uses
 `version`, `os`, `ext` and `name`). It stops at the first failure, and
@@ -131,6 +138,10 @@ done
 [ -n "$py" ] || { echo "Python 3.10 or later is needed" >&2; exit 1; }
 rm -rf "dist/$name" && mkdir -p "dist/$name/third-party/fonts"
 cp "target/release/tai$ext" "target/release/tai-gui$ext" README.md LICENSE "dist/$name/"
+scripts/fetch-ppxai.sh
+cp ".local/ppxai/ppxai-server$ext" "dist/$name/"
+mkdir -p "dist/$name/third-party/ppxai"
+cp .local/ppxai/LICENSE .local/ppxai/THIRD-PARTY-LICENSES.txt "dist/$name/third-party/ppxai/"
 if [ "$os" = windows ]; then
   cp target/release/conpty.dll target/release/OpenConsole.exe "dist/$name/"
   cp docs/third-party/microsoft-terminal-NOTICE.md "dist/$name/third-party/"
@@ -160,7 +171,7 @@ owner's choice, 2026-11-29):
 
 | Platform | Where | Notes |
 |---|---|---|
-| macOS, Linux | `tai`, `tai-gui` in `~/.local/bin/` | On macOS, a copy extracted by Finder or a browser is quarantined; `tar -xzf` in Terminal leaves it alone. |
+| macOS, Linux | the archive's folder in `~/.local/lib/tai/`; links to `tai` and `tai-gui` in `~/.local/bin/` | Not `ppxai-server` itself in `~/.local/bin`: ppxai's `install.sh` puts the user's own there, and it would be overwritten. tai-gui follows its link to find the server beside it. On macOS, a copy extracted by Finder or a browser is quarantined; `tar -xzf` in Terminal leaves it alone. |
 | Windows | the archive's folder, ConPTY files included, in `%LOCALAPPDATA%\Programs\tai\`; `tai.cmd` and `tai-gui.cmd` in `~/.local/bin/` start them | Not the binaries themselves in `~/.local/bin`: `conpty.dll` there would be on `PATH`, where Windows' DLL search finds it for any program that loads "conpty.dll" by name (portable-pty does), changing other terminals' ConPTY. A symbolic link instead of a `.cmd` needs administrator rights or Developer Mode. |
 
 ```bash
@@ -170,17 +181,23 @@ mkdir -p ~/.local/bin
 if [ "$os" = windows ]; then
   app="$LOCALAPPDATA/Programs/tai"
   mkdir -p "$app"
-  cp "dist/$name"/tai.exe "dist/$name"/tai-gui.exe "dist/$name"/conpty.dll "dist/$name"/OpenConsole.exe "$app/"
+  cp "dist/$name"/*.exe "dist/$name"/conpty.dll "$app/"
+  cp -r "dist/$name"/LICENSE "dist/$name"/third-party "$app/"
   win=$(cygpath -w "$app")
   # tai runs in the calling console's place; tai-gui is started apart, so
   # the shell gets its prompt back.
   printf '@"%s\\tai.exe" %%*\r\n' "$win" > ~/.local/bin/tai.cmd
   printf '@start "" "%s\\tai-gui.exe" %%*\r\n' "$win" > ~/.local/bin/tai-gui.cmd
 else
-  cp "dist/$name/tai" "dist/$name/tai-gui" ~/.local/bin/
+  app=~/.local/lib/tai
+  mkdir -p "$app"
+  cp "dist/$name"/tai "dist/$name"/tai-gui "dist/$name"/ppxai-server "$app/"
+  cp -r "dist/$name"/LICENSE "dist/$name"/third-party "$app/"
+  # -f also replaces the copies that 0.1.x installs left here.
+  ln -sf "$app/tai" "$app/tai-gui" ~/.local/bin/
   if [ "$os" = macos ]; then
     # Only after a Finder or browser extraction; harmless otherwise.
-    xattr -d com.apple.quarantine ~/.local/bin/tai ~/.local/bin/tai-gui 2>/dev/null || true
+    xattr -d com.apple.quarantine "$app/tai" "$app/tai-gui" "$app/ppxai-server" 2>/dev/null || true
   fi
 fi
 )
@@ -192,8 +209,8 @@ Close any running tai or tai-gui first; Windows can't replace a running
 ### 5. Check the install
 
 - Start `tai` from a new shell: a window with the user's shell opens.
-- Start `tai-gui`: its terminal opens, and with `ppxai-server` found, the
-  chat's status line reads "ppxai-server <version> at …".
+- Start `tai-gui`: its terminal opens, and the chat's status line reads
+  "ppxai-server <version> at …", with the pinned version.
 - Close both windows; no `tai`, `tai-gui` or `ppxai-server` process is left.
 
 ## Release (each step only with the owner's go)

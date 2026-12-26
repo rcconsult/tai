@@ -51,7 +51,9 @@ fi
 
 mkdir -p "$tmp/x"
 if [ "$ext" = zip ]; then
-    unzip -q "$tmp/$name.$ext" -d "$tmp/x"
+    # Python, since Git Bash may have no unzip.
+    python3 -I -c 'import sys, zipfile
+zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$tmp/$name.$ext" "$tmp/x"
 else
     tar -xJf "$tmp/$name.$ext" -C "$tmp/x"
 fi

@@ -52,7 +52,9 @@ check() {
 check "$tmp/conpty.nupkg" "$NUPKG_SHA256"
 
 mkdir -p "$tmp/x"
-unzip -q "$tmp/conpty.nupkg" -d "$tmp/x"
+# Python, since Git Bash may have no unzip.
+python3 -I -c 'import sys, zipfile
+zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$tmp/conpty.nupkg" "$tmp/x"
 check "$tmp/x/runtimes/win-x64/native/conpty.dll" "$CONPTY_DLL_SHA256"
 check "$tmp/x/build/native/runtimes/x64/OpenConsole.exe" "$OPENCONSOLE_SHA256"
 
