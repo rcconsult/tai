@@ -2,7 +2,8 @@
 
 - **Status:** Accepted 2026-12-26 (owner): `ppxai-server` is bundled from
   tai 0.2.0, on Windows, macOS and Linux together, pinned to the first
-  ppxai release whose Windows notice is complete too. Not implemented yet.
+  ppxai release whose Windows notice is complete too. Being
+  implemented, against 1.19.7 until that release is out.
   Proposed 2026-11-30 as a draft, when
   three things had to be settled before it could be accepted: an Intel
   macOS build of `ppxai-server`, the licence texts of what that binary

@@ -23,6 +23,7 @@ fi
 # exported LIBGHOSTTY_VT_SYS_OPTIMIZE wins. See
 # docs/lessons/libghostty-vt-pitfalls.md.
 release=false
+gui=false
 prev=
 for arg in "$@"; do
     # Arguments after `--` belong to the program, not to cargo.
@@ -30,6 +31,8 @@ for arg in "$@"; do
     case $arg in
     -r | --release | --profile=release*) release=true ;;
     release*) [ "$prev" = --profile ] && release=true ;;
+    --features=*gui* | --all-features) gui=true ;;
+    *gui*) [ "$prev" = --features ] || [ "$prev" = -F ] && gui=true ;;
     esac
     prev=$arg
 done
@@ -66,5 +69,24 @@ if [ -d "$root/.local/conpty" ]; then
         done
     done
 fi
+
+# Put the pinned ppxai-server (ADR 0018) next to tai-gui, where it looks
+# first, when tai-gui is built or run. TAI_PPXAI_SERVER still picks another.
+case ${1:-} in
+build | b | run | r)
+    if [ "$gui" = true ]; then
+        "$root/scripts/fetch-ppxai.sh" >/dev/null
+        profile=debug
+        [ "$release" = true ] && profile=release
+        mkdir -p "$target_dir/$profile"
+        for file in ppxai-server ppxai-server.exe; do
+            # Not `[ -f … ]`: Git Bash finds ppxai-server.exe under both names.
+            [ -n "$(find "$root/.local/ppxai" -name "$file" 2>/dev/null)" ] || continue
+            cmp -s "$root/.local/ppxai/$file" "$target_dir/$profile/$file" ||
+                cp "$root/.local/ppxai/$file" "$target_dir/$profile/$file"
+        done
+    fi
+    ;;
+esac
 
 PATH="$root/.local/zig:$PATH" exec cargo "$@"

@@ -19,6 +19,7 @@
 
 use std::{
     collections::VecDeque,
+    ffi::OsStr,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -408,29 +409,27 @@ fn launch(server: &Mutex<Option<Server>>, step: &dyn Fn(&'static str)) -> Result
     Ok(link)
 }
 
-/// `TAI_PPXAI_SERVER`, else `ppxai-server` on PATH, else ppxai's own
-/// install folder (`~/.ppxai/bin`).
+const SERVER_NAME: &str = if cfg!(windows) {
+    "ppxai-server.exe"
+} else {
+    "ppxai-server"
+};
+
+/// `TAI_PPXAI_SERVER`, else the first `ppxai-server` in `server_folders`.
 fn find_server() -> Result<PathBuf, String> {
     if let Some(path) = std::env::var_os("TAI_PPXAI_SERVER") {
         return Ok(PathBuf::from(path));
     }
-    let name = if cfg!(windows) {
-        "ppxai-server.exe"
-    } else {
-        "ppxai-server"
-    };
-    let on_path = std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
-        .map(|dir| dir.join(name))
-        .find(|p| p.is_file());
-    if let Some(path) = on_path {
-        return Ok(path);
-    }
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
-    if let Some(path) = home
-        .map(|h| Path::new(&h).join(".ppxai").join("bin").join(name))
-        .filter(|p| p.is_file())
+    let folders = server_folders(
+        own_folder().as_deref(),
+        std::env::var_os("PATH").as_deref(),
+        home.as_deref().map(Path::new),
+    );
+    if let Some(path) = folders
+        .iter()
+        .map(|dir| dir.join(SERVER_NAME))
+        .find(|p| p.is_file())
     {
         return Ok(path);
     }
@@ -439,12 +438,32 @@ fn find_server() -> Result<PathBuf, String> {
     Err(format!(
         concat!(
             "the chat needs {} from ppxai 1.19.5 or later (github.com/rcconsult/ppxai). ",
-            "There's none on PATH or in ~/.ppxai/bin; ",
+            "There's none beside tai-gui, on PATH or in ~/.ppxai/bin; ",
             "set TAI_PPXAI_SERVER to its path if it's elsewhere. The terminals work ",
             "without it"
         ),
-        name
+        SERVER_NAME
     ))
+}
+
+/// Where to look for the server, in order (ADR 0018): tai-gui's own folder,
+/// which holds the one its archive ships and was tested with, then PATH,
+/// then ppxai's install folder.
+fn server_folders(own: Option<&Path>, path: Option<&OsStr>, home: Option<&Path>) -> Vec<PathBuf> {
+    let mut folders: Vec<PathBuf> = own.map(Path::to_path_buf).into_iter().collect();
+    folders.extend(path.into_iter().flat_map(std::env::split_paths));
+    folders.extend(home.map(|h| h.join(".ppxai").join("bin")));
+    folders
+}
+
+/// The folder holding tai-gui itself. On Unix a link to it, such as one in
+/// `~/.local/bin`, is followed: the server is beside the real file, and
+/// `current_exe` may name the link (it does on macOS).
+fn own_folder() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    #[cfg(unix)]
+    let exe = exe.canonicalize().unwrap_or(exe);
+    exe.parent().map(Path::to_path_buf)
 }
 
 /// A fresh random token, 32 bytes as hex.
@@ -659,7 +678,26 @@ mod windows {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_bound;
+    use std::path::{Path, PathBuf};
+
+    use super::{parse_bound, server_folders};
+
+    #[test]
+    fn the_server_beside_tai_gui_comes_before_path_and_ppxais_folder() {
+        let path = std::env::join_paths(["first", "second"]).unwrap();
+        let folders = server_folders(Some(Path::new("app")), Some(&path), Some(Path::new("home")));
+        let ppxai = Path::new("home").join(".ppxai").join("bin");
+        assert_eq!(
+            folders,
+            [
+                PathBuf::from("app"),
+                "first".into(),
+                "second".into(),
+                ppxai.clone()
+            ]
+        );
+        assert_eq!(server_folders(None, None, Some(Path::new("home"))), [ppxai]);
+    }
 
     #[test]
     fn the_bound_line_gives_port_pid_and_version() {

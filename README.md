@@ -67,8 +67,9 @@ aborts instead of exiting cleanly when it gets a SIGTERM while tai-gui still
 holds its stdin open. From 1.19.7, web search without a Gemini or Perplexity
 key needs [a setup step](https://github.com/rcconsult/ppxai/blob/v1.19.7/docs/provider-setup.md).
 It looks
-for `ppxai-server` on `TAI_PPXAI_SERVER`, then on `PATH`, then in
-`~/.ppxai/bin`. A server without `--owned` stops it with a message; it
+for `ppxai-server` on `TAI_PPXAI_SERVER`, then beside `tai-gui`, then on
+`PATH`, then in `~/.ppxai/bin`. `scripts/cargo.sh` puts the pinned release
+beside it (`scripts/fetch-ppxai.sh`, ADR 0018). A server without `--owned` stops it with a message; it
 doesn't fall back to an older mode yet.
 
 ## Shortcuts
@@ -124,7 +125,7 @@ iTerm2's `imgcat` doesn't work: it uses iTerm2's own escape sequence
 |---|---|
 | `TAI_SIXEL=1` | Advertise Sixel to programs (`tai`). |
 | `TAI_FRAME_STATS=1` | Log frame timings once a second; `tai-gui` also logs egui's repaint causes. |
-| `TAI_PPXAI_SERVER` | The `ppxai-server` that `tai-gui` starts. |
+| `TAI_PPXAI_SERVER` | The `ppxai-server` that `tai-gui` starts, instead of the one beside it. |
 | `WGPU_BACKEND` | `tai-gui`'s GPU backend. On Windows the default is GL, because Vulkan cost about 300 MB more on the test host. |
 | `WGPU_VALIDATION_INDIRECT_CALL` | On Intel Macs `tai-gui` turns off wgpu's indirect-call validation, whose shader crashes the Iris Pro's Metal compiler (macOS 12); `=1` keeps it on. Elsewhere, `=0` turns it off. |
 | `TAI_GRAPHEME_WIDTH=unicode` | Turn on grapheme clustering (mode 2027) at startup, as Ghostty does by default. tai's default, `legacy`, matches the widths shells' line editors count. |
