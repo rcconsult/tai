@@ -3117,7 +3117,7 @@ mod tests {
     /// conversation names (feature/v1.19.5 at bac85e6e, "fix(session): two
     /// conversations started in the same second get distinct names", or
     /// later; `TAI_PPXAI_SERVER` picks it). It last passed against the
-    /// released 1.19.7 (its Intel macOS server, 2026-12-26). It
+    /// released 1.19.8 (Windows, Intel macOS and Linux, 2026-12-26). It
     /// needs a provider that answers, and `execution.collect` not set to
     /// "no". It starts one tool-free run.
     #[test]

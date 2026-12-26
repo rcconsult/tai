@@ -2446,18 +2446,6 @@ impl ChatPane {
             let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
             self.entries
                 .push(Entry::Note(format!("Attached {}", names.join(", "))));
-            // ppxai injects @file references only into a plain-text
-            // message; with attachments it leaves the message as it is
-            // (engine/client.py, `chat`).
-            if message
-                .split_whitespace()
-                .any(|w| w.len() > 1 && w.starts_with('@'))
-            {
-                self.entries.push(Entry::Note(
-                    "ppxai doesn't read @ references in a message with attachments; attach those files too, or send them in a message of their own"
-                        .into(),
-                ));
-            }
         }
         let live = Arc::new(Mutex::new(Live::default()));
         let stop = Arc::new(AtomicBool::new(false));
