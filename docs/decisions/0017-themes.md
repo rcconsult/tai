@@ -156,7 +156,8 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    desktop's look, the first press goes to the desktop's and shows nothing.
    tai's title bar follows the theme on Windows only, where it's light
    unless the app asks and miniquad 0.4.11 never does (win32-tai):
-   `src/title_bar.rs` asks as Windows Terminal does. On macOS and Linux it
+   `src/title_bar.rs` asks as Windows Terminal does, and miniquad's patch
+   12 before the window first shows. On macOS and Linux it
    keeps the OS's look. tai-gui's doesn't follow on Wayland without
    server-side decorations (GNOME), where winit draws its own frame and
    can't colour it (popos-tai). Elsewhere it follows through egui's

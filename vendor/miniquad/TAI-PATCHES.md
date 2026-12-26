@@ -91,3 +91,10 @@ need changes miniquad doesn't have.
     also sends `files_dropped_event` (with the display lock released, as
     the other platforms do) and calls `DragFinish`; upstream did neither,
     so a drop never reached the app and its HDROP was never freed.
+12. Dark title bar on Windows: `src/conf.rs`,
+    `Platform::windows_dark_title_bar`, and `src/native/windows.rs`,
+    `set_dark_title_bar`, called before `ShowWindow` (`Cargo.toml`: winapi's
+    `dwmapi`). Windows draws a light title bar until the app asks. Asked
+    from tai's loop, the light one showed for about 0.3 s at each start on a
+    dark Windows and then faded (win32-tai). tai's `src/title_bar.rs` makes
+    the later changes (ADR 0017).

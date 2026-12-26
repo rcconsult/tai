@@ -1,7 +1,8 @@
 //! tai's title bar on Windows, dark or light with the theme (ADR 0017).
 //! Windows draws a window's title bar light, whatever its own mode, until
 //! the app asks, and miniquad 0.4.11 never does (win32-tai). In tai-gui,
-//! winit does it.
+//! winit does it. This is for changes while running: the window opens with
+//! the right one (vendor/miniquad, patch 12), or a light one would flash.
 
 use windows_sys::{
     Win32::{

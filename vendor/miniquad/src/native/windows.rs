@@ -16,6 +16,7 @@ use winapi::{
         windowsx::{GET_X_LPARAM, GET_Y_LPARAM},
     },
     um::{
+        dwmapi::DwmSetWindowAttribute,
         imm::{HIMC, ImmGetContext, ImmReleaseContext},
         libloaderapi::{GetModuleHandleW, GetProcAddress},
         shellapi::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
@@ -938,6 +939,19 @@ unsafe fn set_icon(wnd: HWND, icon: &Icon) {
     }
 }
 
+/// tai patch 12. A failure leaves the title bar light.
+unsafe fn set_dark_title_bar(wnd: HWND) {
+    // winapi 0.3.9 doesn't have the name.
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: DWORD = 20;
+    let dark = TRUE;
+    DwmSetWindowAttribute(
+        wnd,
+        DWMWA_USE_IMMERSIVE_DARK_MODE,
+        &dark as *const _ as _,
+        std::mem::size_of_val(&dark) as _,
+    );
+}
+
 unsafe fn create_window(
     window_title: &str,
     fullscreen: bool,
@@ -1218,6 +1232,11 @@ where
         );
         if let Some(icon) = &conf.icon {
             set_icon(wnd, icon);
+        }
+        // tai patch 12: before the window is shown, or a light title bar
+        // shows first and fades to dark.
+        if conf.platform.windows_dark_title_bar {
+            set_dark_title_bar(wnd);
         }
 
         let libopengl32 = LibOpengl32::try_load().expect("Failed to load opengl32.dll.");
