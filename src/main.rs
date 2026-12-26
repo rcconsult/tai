@@ -69,6 +69,8 @@ mod shell_integration;
 mod shortcuts;
 mod sixel;
 mod theme;
+#[cfg(windows)]
+mod title_bar;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -296,6 +298,10 @@ async fn main() -> Result<()> {
     );
     tracing::info!("Initialized terminal with size {cols}x{rows}");
 
+    // The look the title bar was last given.
+    #[cfg(windows)]
+    let mut title_bar_dark = None;
+
     let mut stats = FrameStats::new();
     // The selection badge's text, while there is a selection.
     let mut selection_badge: Option<String> = None;
@@ -321,6 +327,15 @@ async fn main() -> Result<()> {
         // Follow the desktop from light to dark and back.
         if follow_desktop(&mut desktop) {
             term::setup::theme_changed(&mut terminal, |report| pty.reply(report))?;
+        }
+        // Here for the start and for the shortcut on the frame before too.
+        #[cfg(windows)]
+        {
+            let dark = theme::current().dark;
+            if title_bar_dark != Some(dark) {
+                title_bar_dark = Some(dark);
+                title_bar::set_dark(dark);
+            }
         }
 
         // Do different things based on whether the child process
