@@ -235,7 +235,7 @@ impl State {
     }
 
     /// From the desktop's look to the other one, then to the same one held
-    /// fast, then back to the desktop's: the first press always shows.
+    /// fast, then back to the desktop's, so the first press shows.
     fn next(&self) -> WindowTheme {
         let dark = match self.config.window_theme {
             WindowTheme::System => !self.theme.dark,

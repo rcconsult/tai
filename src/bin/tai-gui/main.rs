@@ -526,8 +526,8 @@ struct App {
     desktop: Option<appearance::Desktop>,
     /// Whether the terminals have the dark theme's colours.
     shown_dark: bool,
-    /// The look the window was told to have, and the OS's then.
-    window_told: Option<(egui::SystemTheme, Option<egui::Theme>)>,
+    /// The look the window was told to have.
+    window_told: Option<egui::SystemTheme>,
     engine: engine::Engine,
 }
 
@@ -563,15 +563,14 @@ impl App {
             _ if theme.dark => egui::SystemTheme::Dark,
             _ => egui::SystemTheme::Light,
         };
-        // Again when the OS's setting changes: on Windows winit then gives
-        // the title bar the OS's look, whatever it was told.
-        let told = Some((window, ctx.system_theme()));
-        if self.window_told != told {
-            self.window_told = told;
+        if self.window_told != Some(window) {
+            self.window_told = Some(window);
             ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(window));
         }
         if self.shown_dark != theme.dark {
             self.shown_dark = theme.dark;
+            // This frame's `ui` may still have the old look (win32-tai).
+            ctx.request_repaint();
             for terminal in self.terminals.panes_mut() {
                 terminal.theme_changed();
             }

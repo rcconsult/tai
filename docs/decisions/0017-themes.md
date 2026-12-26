@@ -152,7 +152,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    menu): Cmd+Shift+L on macOS, Ctrl+Shift+L elsewhere, which Ghostty's
    defaults leave free. From the desktop's look it goes to the other one,
    then to the first held fast, then back to the desktop's, so the first
-   press always shows. tai's title bar keeps the OS's look, and so does
+   press shows. From a `window-theme` in the config that's the same as the
+   desktop's look, the first press goes to the desktop's and shows nothing.
+   tai's title bar keeps the OS's look, and so does
    tai-gui's on Wayland without server-side decorations (GNOME), where
    winit draws its own frame and can't colour it (popos-tai). The window's own appearance follows through egui's
    `ViewportCommand::SetTheme`; System sends `SystemDefault`, which clears

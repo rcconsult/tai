@@ -4,12 +4,17 @@ use std::{ffi::c_void, ptr};
 
 use crate::utils::Lazy;
 use windows_sys::core::PCSTR;
-use windows_sys::Win32::Foundation::{BOOL, HWND, NTSTATUS, S_OK};
+use windows_sys::w;
+use windows_sys::Win32::Foundation::{BOOL, ERROR_SUCCESS, HWND, NTSTATUS, S_OK};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
 use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTA};
 use windows_sys::Win32::UI::Controls::SetWindowTheme;
-use windows_sys::Win32::UI::WindowsAndMessaging::{SystemParametersInfoA, SPI_GETHIGHCONTRAST};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DefWindowProcW, SystemParametersInfoA, SPI_GETHIGHCONTRAST, WM_NCACTIVATE,
+};
 
 use crate::window::Theme;
 
@@ -57,7 +62,10 @@ static LIGHT_THEME_NAME: Lazy<Vec<u16>> = Lazy::new(|| util::encode_wide(""));
 
 /// Attempt to set a theme on a window, if necessary.
 /// Returns the theme that was picked
-pub fn try_theme(hwnd: HWND, preferred_theme: Option<Theme>) -> Theme {
+///
+/// `refresh_title_bar` is for a change the app makes: on window creation and
+/// system settings changes the system redraws the title bar itself.
+pub fn try_theme(hwnd: HWND, preferred_theme: Option<Theme>, refresh_title_bar: bool) -> Theme {
     if *DARK_MODE_SUPPORTED {
         let is_dark_mode = match preferred_theme {
             Some(theme) => theme == Theme::Dark,
@@ -73,6 +81,9 @@ pub fn try_theme(hwnd: HWND, preferred_theme: Option<Theme>) -> Theme {
         let status = unsafe { SetWindowTheme(hwnd, theme_name, ptr::null()) };
 
         if status == S_OK && set_dark_mode_for_window(hwnd, is_dark_mode) {
+            if refresh_title_bar {
+                unsafe { refresh_titlebar_theme_color(hwnd) };
+            }
             return theme;
         }
     }
@@ -123,8 +134,42 @@ fn set_dark_mode_for_window(hwnd: HWND, is_dark_mode: bool) -> bool {
     }
 }
 
+unsafe fn refresh_titlebar_theme_color(hwnd: HWND) {
+    unsafe {
+        if GetActiveWindow() == hwnd {
+            DefWindowProcW(hwnd, WM_NCACTIVATE, 0, 0);
+            DefWindowProcW(hwnd, WM_NCACTIVATE, 1, 0);
+        } else {
+            DefWindowProcW(hwnd, WM_NCACTIVATE, 1, 0);
+            DefWindowProcW(hwnd, WM_NCACTIVATE, 0, 0);
+        }
+    }
+}
+
 pub fn should_use_dark_mode() -> bool {
-    should_apps_use_dark_mode() && !is_high_contrast()
+    *DARK_MODE_SUPPORTED
+        && !is_high_contrast()
+        && read_dark_mode_from_registry().unwrap_or_else(should_apps_use_dark_mode)
+}
+
+/// `ShouldAppsUseDarkMode` may still give the old answer when
+/// `WM_SETTINGCHANGE` arrives, so the registry is asked first.
+fn read_dark_mode_from_registry() -> Option<bool> {
+    let mut value = 0u32;
+    let mut data_size = std::mem::size_of_val(&value) as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            ptr::null_mut(),
+            (&mut value as *mut u32).cast(),
+            &mut data_size,
+        )
+    };
+
+    (status == ERROR_SUCCESS).then_some(value == 0)
 }
 
 fn should_apps_use_dark_mode() -> bool {

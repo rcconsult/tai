@@ -34,5 +34,14 @@ text the macOS text input system hands over with no key (ADR 0015).
    them, which are LGPL-2.1-or-later, and tai-gui links it statically. tai
    uses no blur; `set_blur` now only logs, as it did on a compositor
    without the protocol.
+5. Windows, light and dark (`dark_mode.rs`, `window.rs`, `event_loop.rs`,
+   and the `Win32_System_Registry` feature): whether apps are dark is read
+   from the registry before asking uxtheme, whose answer can be old when
+   `WM_SETTINGCHANGE` arrives, and `set_theme` redraws the title bar and
+   records the theme it set. Backported from upstream's
+   "fix(windows): use registry value to detect dark mode" (9b8e2afe61cc)
+   and "win32: refresh title bar on `Window::set_theme`" (a4af50ec138b). tai's own part: `set_theme` also records the theme as
+   preferred, as only window creation did, so a settings change doesn't put
+   the OS's look on the title bar of a window with a theme of its own.
 
 Drop a patch once a winit release that eframe uses does the same.
