@@ -56,10 +56,11 @@ done or decided.
   macOS and Linux (`scripts/third_party_licenses.py`, winit's patch 4).
 - **Licences on Windows**: 0.1.1 has no Windows archive yet. The notices
   are checked on a Windows host: they now carry Windows Terminal's notice
-  for ConPTY and name Microsoft's STL instead of libc++. Still open: which
-  Visual Studio licence covers the Windows builds, and whether Microsoft's
-  terms for Distributable Code apply to its C runtime, which is linked
-  statically and isn't on their list of files.
+  for ConPTY and name Microsoft's STL instead of libc++. Windows builds
+  use Visual Studio Community 2026, whose terms allow building open-source
+  applications (owner agreed to them for tai, 2026-12-26). Still open:
+  whether those terms' rules for Distributable Code apply to Microsoft's C
+  runtime, which is linked statically and isn't on their list of files.
 - **CI**: each platform's host builds its own archive by hand
   (`.claude/skills/build-install`); there's no GitHub Actions build yet.
 - **macOS**: Intel builds only, unsigned and not notarized; Apple Silicon
