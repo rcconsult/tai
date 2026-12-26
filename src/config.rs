@@ -171,9 +171,9 @@ fn folders_from(var: impl Fn(&str) -> Option<PathBuf>) -> Vec<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
-    use super::{Config, ThemeNames, WindowTheme, entries, folders_from, parse_theme};
+    use super::{Config, ThemeNames, WindowTheme, entries, parse_theme};
 
     fn parse(text: &str) -> Config {
         Config::parse(text, Path::new("config"))
@@ -244,6 +244,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_relative_xdg_folder_is_ignored() {
+        use std::path::PathBuf;
+
+        use super::folders_from;
+
         let folders = |xdg: Option<&str>| {
             folders_from(|name| match name {
                 "HOME" => Some(PathBuf::from("/h")),
