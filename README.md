@@ -33,7 +33,7 @@ Download the archive for your platform from the
 the folder's ConPTY files beside them. Each release's notes
 (`docs/releases/`, and [CHANGELOG.md](CHANGELOG.md)) say what each
 platform needs. tai-gui's chat also needs
-[ppxai](https://github.com/rcconsult/ppxai) 1.19.5 or later; 1.19.6 is
+[ppxai](https://github.com/rcconsult/ppxai) 1.19.5 or later; 1.19.7 is
 recommended.
 
 ## Build and run
@@ -61,9 +61,12 @@ scripts/cargo.sh run --release --features gui --bin tai-gui
 ```
 
 It needs ppxai 1.19.5 or newer, whose
-`ppxai-server --owned` it starts itself. 1.19.6 is recommended: on macOS
-and Linux, 1.19.5's server aborts instead of exiting cleanly when it gets
-a SIGTERM while tai-gui still holds its stdin open. It looks
+`ppxai-server --owned` it starts itself. 1.19.7 is recommended, the version
+tai's contract test last passed against. On macOS and Linux, 1.19.5's server
+aborts instead of exiting cleanly when it gets a SIGTERM while tai-gui still
+holds its stdin open. From 1.19.7, web search without a Gemini or Perplexity
+key needs [a setup step](https://github.com/rcconsult/ppxai/blob/v1.19.7/docs/provider-setup.md).
+It looks
 for `ppxai-server` on `TAI_PPXAI_SERVER`, then on `PATH`, then in
 `~/.ppxai/bin`. A server without `--owned` stops it with a message; it
 doesn't fall back to an older mode yet.
