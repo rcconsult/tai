@@ -69,6 +69,8 @@ mod shell_integration;
 mod shortcuts;
 mod sixel;
 mod theme;
+#[cfg(windows)]
+mod title_bar;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -193,14 +195,6 @@ const PARSE_DEADLINE: Duration = Duration::from_millis(14);
 
 #[macroquad::main(macroquad_conf)]
 async fn main() -> Result<()> {
-    // Initialize tracing with default log level set to info.
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
-
     // Make libghostty-vt emit through the same tracing subscriber.
     // SAFETY: no other thread exists yet, so none is inside libghostty.
     #[allow(unsafe_code)]
@@ -296,6 +290,10 @@ async fn main() -> Result<()> {
     );
     tracing::info!("Initialized terminal with size {cols}x{rows}");
 
+    // The look the title bar was last given.
+    #[cfg(windows)]
+    let mut title_bar_dark = None;
+
     let mut stats = FrameStats::new();
     // The selection badge's text, while there is a selection.
     let mut selection_badge: Option<String> = None;
@@ -321,6 +319,16 @@ async fn main() -> Result<()> {
         // Follow the desktop from light to dark and back.
         if follow_desktop(&mut desktop) {
             term::setup::theme_changed(&mut terminal, |report| pty.reply(report))?;
+        }
+        // Here for the shortcut on the frame before too. The window opened
+        // with the start's look (`macroquad_conf`).
+        #[cfg(windows)]
+        {
+            let dark = theme::current().dark;
+            if title_bar_dark != Some(dark) {
+                title_bar_dark = Some(dark);
+                title_bar::set_dark(dark);
+            }
         }
 
         // Do different things based on whether the child process
@@ -2015,6 +2023,18 @@ fn pointer_pane(dims: Dimensions) -> term::pointer::Pane {
 /// macroquad's Metal backend leaked GPU memory on the macOS dev host (about
 /// 1.2 MB/s while htop redrew) where OpenGL stayed flat (ADR 0012).
 fn macroquad_conf() -> Conf {
+    // Here and not in `main`, which runs once the window is open: Windows
+    // needs the theme before that, and reading it logs.
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+
+    #[cfg(windows)]
+    follow_desktop(&mut None);
+
     Conf {
         window_title: "tai".to_owned(),
         window_resizable: true,
@@ -2028,6 +2048,9 @@ fn macroquad_conf() -> Conf {
             // method covers Wayland too (ADR 0015 decision 5).
             linux_backend: conf::LinuxBackend::X11Only,
             apple_gfx_api: conf::AppleGfxApi::OpenGl,
+            // The look at the start; src/title_bar.rs makes the changes.
+            #[cfg(windows)]
+            windows_dark_title_bar: theme::current().dark,
             ..Default::default()
         },
         ..Default::default()

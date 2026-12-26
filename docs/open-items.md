@@ -17,12 +17,6 @@ done or decided.
   integration (a widget that asks tai to draw it and gets a fresh prompt
   below it), instead of rows inserted above the prompt.
 
-## tai's title bar
-
-- **Light on a dark Windows**: miniquad 0.4.11 never asks Windows for the
-  dark title bar, so tai's stays light whatever the theme or the OS's mode
-  ([ADR 0017](decisions/0017-themes.md), decision 6). tai-gui's follows.
-
 ## Small parity items (ppxai's web app)
 
 - Welcome quick-command buttons on an empty chat (`/help`, `/tools
