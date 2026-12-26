@@ -199,6 +199,8 @@ fn load(name: &str, folders: &[PathBuf]) -> Result<Colors, String> {
 struct State {
     config: Config,
     folders: Vec<PathBuf>,
+    /// The desktop's setting when last asked; dark until then.
+    desktop_dark: bool,
     theme: Arc<Theme>,
 }
 
@@ -209,16 +211,42 @@ impl State {
         Self {
             config,
             folders,
+            desktop_dark: true,
             theme,
         }
     }
 
     fn follow(&mut self, desktop_dark: bool) -> bool {
+        self.desktop_dark = desktop_dark;
         if self.config.window_theme != WindowTheme::System || self.theme.dark == desktop_dark {
             return false;
         }
         self.theme = Arc::new(Theme::resolve(&self.config, &self.folders, desktop_dark));
         true
+    }
+
+    /// `System` keeps the look there is until `follow` brings the
+    /// desktop's, which may not have been asked yet.
+    fn choose(&mut self, window: WindowTheme) -> bool {
+        let before = self.theme.dark;
+        self.config.window_theme = window;
+        self.theme = Arc::new(Theme::resolve(&self.config, &self.folders, before));
+        self.theme.dark != before
+    }
+
+    /// From the desktop's look to the other one, then to the same one held
+    /// fast, then back to the desktop's: the first press always shows.
+    fn next(&self) -> WindowTheme {
+        let dark = match self.config.window_theme {
+            WindowTheme::System => !self.theme.dark,
+            _ if self.theme.dark == self.desktop_dark => return WindowTheme::System,
+            _ => self.desktop_dark,
+        };
+        if dark {
+            WindowTheme::Dark
+        } else {
+            WindowTheme::Light
+        }
     }
 }
 
@@ -242,12 +270,30 @@ pub fn current() -> Arc<Theme> {
     Arc::clone(&state.theme)
 }
 
-/// Take the desktop's setting, unless the config says light or dark.
+/// Take the desktop's setting, unless the config or the user says light or
+/// dark.
 /// Returns whether the theme changed; each terminal then needs
 /// `term::setup::theme_changed`.
 pub fn follow(desktop_dark: bool) -> bool {
     let mut state = state().write().unwrap_or_else(PoisonError::into_inner);
     state.follow(desktop_dark)
+}
+
+/// Set `window-theme` for this run, without writing it to the config, as
+/// Ghostty's `set_window_theme` does (src/input/Binding.zig at 108cacb1).
+/// Returns whether light or dark changed, as `follow` does.
+pub fn choose(window: WindowTheme) -> bool {
+    let mut state = state().write().unwrap_or_else(PoisonError::into_inner);
+    state.choose(window)
+}
+
+/// `choose` the next of the three: the theme shortcut.
+pub fn cycle() -> bool {
+    let next = state()
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .next();
+    choose(next)
 }
 
 #[cfg(test)]
@@ -346,6 +392,39 @@ mod tests {
             assert!(!state.follow(true) && !state.follow(false));
             assert_eq!(state.theme.dark, dark);
         }
+    }
+
+    #[test]
+    fn the_shortcut_goes_through_all_three() {
+        use crate::config::WindowTheme::{Dark, Light, System};
+        for (desktop_dark, order) in [
+            (true, [Light, Dark, System]),
+            (false, [Dark, Light, System]),
+        ] {
+            let mut state = State::new(Config::default(), Vec::new());
+            state.follow(desktop_dark);
+            for (i, window) in order.into_iter().enumerate() {
+                assert_eq!(state.next(), window);
+                // The third press changes who decides, not the look.
+                assert_eq!(state.choose(window), i < 2);
+                assert_eq!(state.theme.window, window);
+            }
+            assert_eq!(state.theme.dark, desktop_dark);
+        }
+    }
+
+    /// A choice holds while the desktop changes, and System catches up.
+    #[test]
+    fn a_choice_overrides_the_desktop_until_system() {
+        use crate::config::WindowTheme::{Light, System};
+        let mut state = State::new(Config::default(), Vec::new());
+        assert!(state.choose(Light));
+        assert_eq!(state.theme.colors, load("tai light", &[]).unwrap());
+        assert!(!state.follow(true));
+        assert!(!state.theme.dark);
+        assert!(!state.choose(System));
+        assert!(state.follow(true));
+        assert!(state.theme.dark);
     }
 
     /// The config's colours win over the theme's, wherever they stand.

@@ -1,5 +1,6 @@
-//! Whether the desktop is dark, asked of the OS (ADR 0017, step 2). tai
-//! uses it everywhere, tai-gui only on Linux: elsewhere egui knows.
+//! Whether the desktop is dark, asked of the OS (ADR 0017), for tai and
+//! tai-gui. egui's own answer isn't used: winit has none on Linux, and on
+//! macOS it misses changes made while the window had a look of its own.
 //!
 //! - macOS: the app's effective appearance, as Ghostty matches it
 //!   (`macos/Sources/App/AppDelegate.swift` at 108cacb1). It covers the
@@ -13,12 +14,10 @@ pub use polled::Desktop;
 #[cfg(all(unix, not(target_os = "macos")))]
 pub use portal::Desktop;
 
-/// macOS and Windows: a property read, repeated about once a second.
+/// macOS and Windows: a property read, repeated.
 #[cfg(any(windows, target_os = "macos"))]
 mod polled {
     use std::time::{Duration, Instant};
-
-    const INTERVAL: Duration = Duration::from_secs(1);
 
     pub struct Desktop {
         dark: bool,
@@ -34,8 +33,9 @@ mod polled {
             }
         }
 
-        pub fn is_dark(&mut self) -> bool {
-            if self.asked.elapsed() >= INTERVAL {
+        /// Asks again if the last answer is `max_age` old.
+        pub fn is_dark(&mut self, max_age: Duration) -> bool {
+            if self.asked.elapsed() >= max_age {
                 self.dark = ask();
                 self.asked = Instant::now();
             }
@@ -141,7 +141,8 @@ mod portal {
             Self { dark }
         }
 
-        pub fn is_dark(&mut self) -> bool {
+        /// The portal tells of each change, so no answer is ever old.
+        pub fn is_dark(&mut self, _max_age: Duration) -> bool {
             self.dark.load(Ordering::Relaxed)
         }
     }

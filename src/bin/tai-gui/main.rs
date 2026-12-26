@@ -20,7 +20,6 @@ use egui_dock::{
 
 // Modules shared with the macroquad build. Each is compiled into both
 // binaries; tai-gui uses only part of some.
-#[cfg(all(unix, not(target_os = "macos")))]
 #[path = "../../appearance.rs"]
 mod appearance;
 #[path = "../../cells.rs"]
@@ -326,6 +325,17 @@ const NEW_TERMINAL: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Key::T,
 );
 
+/// The next theme: tai's key too (src/shortcuts.rs). Taken before any pane
+/// sees the keys, as QUIT is.
+const NEXT_THEME: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+    if cfg!(target_os = "macos") {
+        egui::Modifiers::COMMAND.plus(egui::Modifiers::SHIFT)
+    } else {
+        egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT)
+    },
+    egui::Key::L,
+);
+
 /// The chord that zooms the focused pane to the whole window and back, as
 /// in WezTerm (Ctrl+Shift+Z) and tmux (prefix z). Ctrl on every platform,
 /// as WezTerm does on macOS, since Cmd+Shift+Z is Redo there.
@@ -512,33 +522,54 @@ struct App {
     /// macOS: the app menu's Quit now closes the window (macos_quit.rs).
     #[cfg(target_os = "macos")]
     quit_rerouted: bool,
-    /// Linux: the desktop's light or dark setting, which winit doesn't
-    /// report there. None when the config picks one.
-    #[cfg(all(unix, not(target_os = "macos")))]
+    /// The desktop's light or dark setting. None until it decides.
     desktop: Option<appearance::Desktop>,
+    /// Whether the terminals have the dark theme's colours.
+    shown_dark: bool,
+    /// The look the window was told to have, and the OS's then.
+    window_told: Option<(egui::SystemTheme, Option<egui::Theme>)>,
     engine: engine::Engine,
 }
 
 impl App {
-    /// Follow the desktop from light to dark and back (ADR 0017): the
-    /// terminals everywhere, and the panes where egui doesn't by itself.
-    fn follow_desktop(&mut self, ctx: &egui::Context) {
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let dark = {
-            let Some(desktop) = &mut self.desktop else {
-                return;
-            };
-            let dark = desktop.is_dark();
-            ctx.set_theme(if dark {
-                egui::Theme::Dark
-            } else {
-                egui::Theme::Light
+    /// Bring everything to the theme in use: the desktop's while it
+    /// decides, else the config's or the user's choice (ADR 0017).
+    fn show_theme(&mut self, ctx: &egui::Context) {
+        use config::WindowTheme;
+        if theme::current().window == WindowTheme::System {
+            let desktop = self.desktop.get_or_insert_with(|| {
+                let ctx = ctx.clone();
+                appearance::Desktop::new(move || ctx.request_repaint())
             });
-            dark
+            // Asked on every frame: egui draws one when the OS says its
+            // setting changed (Windows, macOS), and none while idle.
+            theme::follow(desktop.is_dark(std::time::Duration::ZERO));
+        }
+        let theme = theme::current();
+        ctx.set_theme(if theme.dark {
+            egui::Theme::Dark
+        } else {
+            egui::Theme::Light
+        });
+        // The title bar. While the desktop decides it's left to the OS, as
+        // winit reports the OS's changes only then on macOS; on Linux the
+        // window is told, as winit doesn't know the desktop's setting.
+        let window = match theme.window {
+            WindowTheme::System if cfg!(any(windows, target_os = "macos")) => {
+                egui::SystemTheme::SystemDefault
+            }
+            _ if theme.dark => egui::SystemTheme::Dark,
+            _ => egui::SystemTheme::Light,
         };
-        #[cfg(any(windows, target_os = "macos"))]
-        let dark = ctx.system_theme() != Some(egui::Theme::Light);
-        if theme::follow(dark) {
+        // Again when the OS's setting changes: on Windows winit then gives
+        // the title bar the OS's look, whatever it was told.
+        let told = Some((window, ctx.system_theme()));
+        if self.window_told != told {
+            self.window_told = told;
+            ctx.send_viewport_cmd(egui::ViewportCommand::SetTheme(window));
+        }
+        if self.shown_dark != theme.dark {
+            self.shown_dark = theme.dark;
             for terminal in self.terminals.panes_mut() {
                 terminal.theme_changed();
             }
@@ -1132,6 +1163,26 @@ impl App {
                         self.workspaces[self.active].toggle_zoom();
                         ui.close();
                     }
+                    ui.menu_button("Theme", |ui| {
+                        use config::WindowTheme;
+                        let now = theme::current().window;
+                        for (window, name) in [
+                            (WindowTheme::System, "System"),
+                            (WindowTheme::Light, "Light"),
+                            (WindowTheme::Dark, "Dark"),
+                        ] {
+                            if ui.radio(window == now, name).clicked() {
+                                theme::choose(window);
+                                // The next frame shows it (`show_theme`).
+                                ui.ctx().request_repaint();
+                                ui.close();
+                            }
+                        }
+                        ui.weak(format!(
+                            "{} for the next",
+                            ui.ctx().format_shortcut(&NEXT_THEME)
+                        ));
+                    });
                     ui.separator();
                     // The panes that hide rather than close, ticked while
                     // shown: one click hides a pane, and its neighbours take
@@ -1192,7 +1243,6 @@ impl eframe::App for App {
                 self.confirm_quit = Some(busy);
             }
         }
-        self.follow_desktop(ui.ctx());
         // Read the shells' output even while their tabs are hidden.
         for terminal in self.terminals.panes_mut() {
             // The pty's reader wakes egui when output arrives. A frame
@@ -1289,6 +1339,11 @@ impl eframe::App for App {
         if ui.input_mut(|i| i.consume_shortcut(&QUIT)) {
             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        if ui.input_mut(|i| i.consume_shortcut(&NEXT_THEME)) {
+            theme::cycle();
+            ui.ctx().request_repaint();
+        }
+        self.show_theme(ui.ctx());
         self.menu_bar(ui);
         self.workspace_strip(ui);
 
@@ -1540,13 +1595,9 @@ fn main() -> eframe::Result {
             if let Some(render) = &cc.wgpu_render_state {
                 gpu::CellPass::install(render);
             }
-            // The panes' light or dark look, if the config asks for one
-            // (ADR 0017); else egui follows the desktop.
-            match theme::current().window {
-                config::WindowTheme::System => {}
-                config::WindowTheme::Light => cc.egui_ctx.set_theme(egui::Theme::Light),
-                config::WindowTheme::Dark => cc.egui_ctx.set_theme(egui::Theme::Dark),
-            }
+            // `show_theme` tells the window its look. egui would tell it the
+            // panes', and on macOS winit then reports no change of the OS's.
+            cc.egui_ctx.options_mut(|o| o.sync_window_theme = false);
             // A blinking text cursor in a focused text box kept egui
             // drawing about 30 frames a second (6-12% of a core on the
             // Windows host), so the chat input's cursor holds still.
@@ -1625,11 +1676,9 @@ fn main() -> eframe::Result {
                 quit_confirmed: false,
                 #[cfg(target_os = "macos")]
                 quit_rerouted: false,
-                #[cfg(all(unix, not(target_os = "macos")))]
-                desktop: (theme::current().window == config::WindowTheme::System).then(|| {
-                    let ctx = cc.egui_ctx.clone();
-                    appearance::Desktop::new(move || ctx.request_repaint())
-                }),
+                desktop: None,
+                shown_dark: theme::current().dark,
+                window_told: None,
                 stats: FrameStats::new(),
                 engine: engine::Engine::start(cc.egui_ctx.clone()),
             }))

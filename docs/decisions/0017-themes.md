@@ -114,10 +114,12 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    them.
 
 5. **Light or dark: the OS decides unless told, and both follow it live.**
-   - **Windows and macOS.** tai-gui takes the OS setting from egui
-     (`egui::Context::system_theme`, fed by winit's `ThemeChanged`). tai
-     asks the OS in-process at start and again about once a second, which
-     costs a property read: on Windows the registry's
+   - **Windows and macOS.** Both ask the OS in-process, which costs a
+     property read: tai at start and again about once a second, tai-gui on
+     each frame, and winit's `ThemeChanged` brings a frame when the setting
+     changes. (Until step 3, tai-gui took egui's `system_theme`; that keeps
+     its old value when the setting changes on macOS while the window has a
+     look of its own, decision 6.) On Windows the registry's
      `AppsUseLightTheme`; on macOS the app's effective appearance
      (`NSApplication.effectiveAppearance` matched against Aqua and
      DarkAqua, as Ghostty does, `macos/Sources/App/AppDelegate.swift` at
@@ -142,15 +144,24 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    - Both answer the colour-scheme query (CSI ? 996 n) with the mode in
      use, so programs such as pi and Neovim can pick their colours.
 
-6. **tai-gui's switch.** View > Theme offers System, Light and Dark,
-   which set `window-theme` for the running app (not written to the
-   config). The window's own appearance follows through egui's
+6. **Switching while running.** View > Theme in tai-gui offers System,
+   Light and Dark, which set `window-theme` for the running app (not written
+   to the config), as Ghostty's `set_window_theme` action does
+   (`src/input/Binding.zig` at 108cacb1). **A shortcut in both apps** goes
+   to the next of the three (the owner's choice, 2026-12-26; tai has no
+   menu): Cmd+Shift+L on macOS, Ctrl+Shift+L elsewhere, which Ghostty's
+   defaults leave free. From the desktop's look it goes to the other one,
+   then to the first held fast, then back to the desktop's, so the first
+   press always shows. tai's title bar keeps the OS's look. The window's own appearance follows through egui's
    `ViewportCommand::SetTheme`; System sends `SystemDefault`, which clears
    it, because winit stops reporting the OS's changes to a window that has
    its own appearance (winit 0.30.13,
    `src/platform_impl/macos/window_delegate.rs`, the `ThemeChanged`
-   handler). ppxai's `set_theme` with `dark`, `light` or `system` does the
-   same, as the web app takes it; ppxai's other theme names (`standard`,
+   handler). egui's own `sync_window_theme` is off for the same reason.
+   ppxai's `set_theme` with `dark`, `light` or `system` does the same, as
+   the web app takes it. But ppxai's `/theme` answers those three with an
+   error (1.19.8, `commands/system.py`, `handle_theme`), so tai-gui takes
+   `/theme light`, `dark` and `system` itself; ppxai's other theme names (`standard`,
    `nord`, `matrix`, `tron-legacy`: its Rich TUI's colour sets,
    `ppxai/rich/themes.py`) get a note that tai-gui has light, dark and
    system. egui's panes take its own light or dark look (`Visuals`), and
@@ -171,7 +182,9 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
       query answered. (Written 2026-12-26: `src/appearance.rs` asks the OS,
       and `theme::follow` changes the theme. A program that set mode 2031
       is told of each change, as Ghostty does.)
-   3. tai-gui's View > Theme and ppxai's `set_theme`.
+   3. tai-gui's View > Theme, the shortcut in both apps, and ppxai's
+      `set_theme`. (Written 2026-12-26: `theme::choose` and
+      `theme::cycle`.)
 
 ## Why this and not the alternatives
 

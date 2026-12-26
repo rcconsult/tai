@@ -1,4 +1,4 @@
-//! App-level shortcuts: copy, paste and font size.
+//! App-level shortcuts: copy, paste, font size and theme.
 //!
 //! Bindings follow Ghostty's defaults. On macOS they use Cmd; on Linux,
 //! copy and paste need Ctrl+Shift so plain Ctrl+C and Ctrl+V still reach
@@ -25,6 +25,8 @@ pub enum Action {
     FontBigger,
     FontSmaller,
     FontReset,
+    /// The next of light, dark and the desktop's (theme.rs, `cycle`).
+    NextTheme,
 }
 
 /// Map a key press to an app shortcut, if it is one.
@@ -49,6 +51,9 @@ pub fn action_for(key: KeyCode, mods: Mods, macos: bool) -> Option<Action> {
         KeyCode::Equal => Some(Action::FontBigger),
         KeyCode::Minus if !shift => Some(Action::FontSmaller),
         KeyCode::Key0 if !shift => Some(Action::FontReset),
+        // tai's own (ADR 0017): Ghostty's `set_window_theme` has no default
+        // key, and it binds nothing to L (src/config/Config.zig at 108cacb1).
+        KeyCode::L if shift => Some(Action::NextTheme),
         _ => None,
     }
 }
@@ -60,7 +65,7 @@ pub fn next_font_size(current: u16, action: Action) -> u16 {
         Action::FontBigger => current.saturating_add(1).min(MAX_FONT_SIZE),
         Action::FontSmaller => current.saturating_sub(1).max(MIN_FONT_SIZE),
         Action::FontReset => DEFAULT_FONT_SIZE,
-        Action::Copy | Action::Paste => current,
+        Action::Copy | Action::Paste | Action::NextTheme => current,
     }
 }
 
@@ -266,6 +271,19 @@ mod tests {
         // Ctrl+Shift+- (Ctrl+_ ) and Ctrl+Shift+0 stay with the shell.
         assert_eq!(action_for(KeyCode::Minus, ctrl | Mods::SHIFT, false), None);
         assert_eq!(action_for(KeyCode::Key0, ctrl | Mods::SHIFT, false), None);
+    }
+
+    #[test]
+    fn the_theme_key_needs_shift() {
+        for (mods, macos) in [(Mods::SUPER, true), (Mods::CTRL, false)] {
+            assert_eq!(
+                action_for(KeyCode::L, mods | Mods::SHIFT, macos),
+                Some(Action::NextTheme)
+            );
+            // Ctrl+L clears the screen in the shell.
+            assert_eq!(action_for(KeyCode::L, mods, macos), None);
+        }
+        assert!(!repeats(Action::NextTheme));
     }
 
     #[test]

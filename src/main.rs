@@ -246,12 +246,9 @@ async fn main() -> Result<()> {
         term::images::install_png_decoder()
     };
 
-    // The desktop's light or dark setting, unless the config picks one.
-    let mut desktop = (theme::current().window == config::WindowTheme::System)
-        .then(|| appearance::Desktop::new(|| {}));
-    if let Some(desktop) = &mut desktop {
-        theme::follow(desktop.is_dark());
-    }
+    // The desktop's light or dark setting, asked for once it decides.
+    let mut desktop = None;
+    follow_desktop(&mut desktop);
 
     // Create a ghostty virtual terminal with the computed grid, with the
     // options tai and tai-gui share (src/term/setup.rs). It holds all the
@@ -322,9 +319,7 @@ async fn main() -> Result<()> {
         }
 
         // Follow the desktop from light to dark and back.
-        if let Some(desktop) = &mut desktop
-            && theme::follow(desktop.is_dark())
-        {
+        if follow_desktop(&mut desktop) {
             term::setup::theme_changed(&mut terminal, |report| pty.reply(report))?;
         }
 
@@ -354,6 +349,13 @@ async fn main() -> Result<()> {
                 // Run the app shortcuts the keyboard handler picked out.
                 for action in std::mem::take(&mut input.actions) {
                     match action {
+                        Action::NextTheme => {
+                            if theme::cycle() {
+                                term::setup::theme_changed(&mut terminal, |report| {
+                                    pty.reply(report)
+                                })?;
+                            }
+                        }
                         Action::Copy => copy_selection(&terminal)?,
                         Action::Paste => {
                             if let Some(text) = clipboard::get() {
@@ -656,6 +658,19 @@ fn apply_dims(
     terminal.resize(cols, rows, cell_w, cell_h)?;
     pty.resize(dims);
     Ok(())
+}
+
+/// Follow the desktop's light or dark setting while it decides (ADR 0017).
+/// Returns whether the theme changed.
+fn follow_desktop(desktop: &mut Option<appearance::Desktop>) -> bool {
+    /// How often macOS and Windows are asked.
+    const INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+    theme::current().window == config::WindowTheme::System
+        && theme::follow(
+            desktop
+                .get_or_insert_with(|| appearance::Desktop::new(|| {}))
+                .is_dark(INTERVAL),
+        )
 }
 
 /// Copy the selection to the clipboard. Does nothing without a selection.

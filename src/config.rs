@@ -130,7 +130,7 @@ fn parse_theme(value: &str) -> Result<Option<ThemeNames>, String> {
     }
 }
 
-fn parse_window_theme(value: &str) -> Result<WindowTheme, String> {
+pub fn parse_window_theme(value: &str) -> Result<WindowTheme, String> {
     match value {
         "" | "system" => Ok(WindowTheme::System),
         "light" => Ok(WindowTheme::Light),
