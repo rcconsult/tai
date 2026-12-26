@@ -49,6 +49,7 @@ use crate::shortcuts::Action;
 
 mod cells;
 mod clipboard;
+mod config;
 mod discovery;
 mod fonts;
 mod grapheme;
@@ -66,6 +67,7 @@ mod term;
 mod shell_integration;
 mod shortcuts;
 mod sixel;
+mod theme;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -886,6 +888,7 @@ impl<'alloc> Renderer<'alloc> {
                 row,
                 &mut self.cell_it,
                 &colors,
+                &theme::current().colors,
                 coverage,
                 on_row,
                 &preedit_cells,

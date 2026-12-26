@@ -35,6 +35,8 @@ What tai has today (main at 0153bed):
   resulting colours through the shared core (`src/term/rows.rs`), so both
   binaries already draw whatever the terminal's defaults are. A program's
   OSC 4/10/11 queries are answered from them by libghostty-vt.
+  (2026-12-26: OSC 10 and 11 only once tai sets them; 0.1.1 answers OSC 4
+  alone.)
 - **The colour-scheme query** (CSI ? 996 n, mode 2031, which pi turns on)
   is answered with nothing (`src/term/setup.rs`, `on_color_scheme`).
 - **tai-gui's panes** follow the OS's dark or light setting through egui
@@ -157,6 +159,12 @@ How Ghostty does it (`src/config/Config.zig` at 108cacb1):
    1. `src/theme.rs` and the config reader, with unit tests on Ghostty
       theme files; the two bundled themes; tai and tai-gui apply the theme
       at terminal creation. With no config the screen is unchanged.
+      (Done 2026-12-26, tested on all three platforms: `src/config.rs` reads the
+      config and `src/theme.rs` the themes. Until step 2, `window-theme =
+      system` means dark for the terminals. `light` and `dark` already set
+      tai-gui's panes. Programs that ask for the default foreground and
+      background, OSC 10 and 11, now get an answer. Ghostty's
+      `cell-foreground` and `cell-background` values aren't read.)
    2. Light and dark: the OS setting in both binaries, followed live
       (the Linux portal reader with zbus, shared), and the colour-scheme
       query answered.

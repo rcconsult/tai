@@ -119,6 +119,32 @@ through the terminal core both share (`src/term/images.rs`, ADR 0014).
 iTerm2's `imgcat` doesn't work: it uses iTerm2's own escape sequence
 (OSC 1337), which libghostty-vt doesn't implement.
 
+## Config file and themes
+
+`tai` and `tai-gui` read `config` in tai's config folder when they start:
+`%APPDATA%\tai\` on Windows, `~/Library/Application Support/tai/` or else
+`~/.config/tai/` on macOS, and `~/.config/tai/` on Linux
+(`$XDG_CONFIG_HOME/tai/` if that's set). The syntax is Ghostty's:
+
+```
+theme = light:tai light,dark:tai dark
+window-theme = dark
+background = #101010
+```
+
+- **`theme`** is one theme, or a light and dark pair. tai bundles `tai dark`
+  (the default) and `tai light` (GitHub Light Default). Other Ghostty theme
+  files work too: put them in a `themes` folder beside `config` and name
+  them, or give an absolute path. tai reads only a theme's colours.
+- **`window-theme`** is `system`, `light` or `dark`: which of the pair
+  applies, and how `tai-gui`'s panes look. The terminals don't follow the
+  desktop yet: for them, `system` means dark.
+- **The colours** `background`, `foreground`, `cursor-color`, `cursor-text`,
+  `selection-background`, `selection-foreground` and `palette = N=#rrggbb`
+  override the theme's.
+
+A line tai can't use is logged and skipped.
+
 ## Environment variables
 
 | Variable | Effect |

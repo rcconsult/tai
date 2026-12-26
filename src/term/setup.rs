@@ -21,7 +21,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const SCROLLBACK_LINES: usize = 1000;
 
 /// A terminal of `cols` by `rows` cells of `cell_pixels`, with tai's
-/// options. The cell size is set by an initial resize, since the options
+/// options and the theme's colours. The cell size is set by an initial resize, since the options
 /// have none: without it, Kitty graphics placements divide by zero.
 pub fn new_terminal<'alloc, 'cb>(
     cols: u16,
@@ -39,6 +39,8 @@ pub fn new_terminal<'alloc, 'cb>(
     if crate::grapheme::clustering() {
         terminal.set_mode(Mode::GRAPHEME_CLUSTER, true)?;
     }
+    // The theme's colours (src/theme.rs, ADR 0017).
+    crate::theme::current().colors.apply(&mut terminal)?;
     terminal.resize(cols, rows, cell_w, cell_h)?;
     Ok(terminal)
 }

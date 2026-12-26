@@ -294,6 +294,13 @@ def zig_components(root: Path, windows: bool) -> list[Crate]:
         compiled_in("musl's maths functions, in Zig's compiler_rt", "", "MIT", "https://musl.libc.org",
                     [zig / "lib" / "libc" / "musl" / "COPYRIGHT"]),
         cxx_library,
+        # The bundled light theme, `themes/tai light` (ADR 0017).
+        compiled_in("GitHub Light Default theme", "", "MIT",
+                    "https://github.com/primer/github-vscode-theme",
+                    [kept / "primer-github-vscode-theme-LICENSE"]),
+        compiled_in("iTerm2-Color-Schemes, which converted that theme", "", "MIT",
+                    "https://github.com/mbadolato/iTerm2-Color-Schemes",
+                    [kept / "iterm2-color-schemes-LICENSE"]),
     ]
 
 
