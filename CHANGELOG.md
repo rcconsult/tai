@@ -3,7 +3,7 @@
 Each release's full notes, with downloads, checksums and requirements,
 are in `docs/releases/` and on the GitHub release page.
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-26)
 
 Complete licence notices for macOS and Linux, and no LGPL-derived code in
 the Linux `tai-gui`. In `tai-gui`, Ctrl+Shift+T (Cmd+T on macOS) opens a
