@@ -176,6 +176,9 @@ A line tai can't use is logged and skipped.
 - On Linux `tai` runs on X11 only, through XWayland on a Wayland
   session (ADR 0015 decision 5); the native Wayland work is on branch
   `tai-wayland-native`.
+- On macOS and Linux, `tai`'s title bar keeps the desktop's look when you
+  choose another. On GNOME under Wayland, `tai-gui`'s doesn't change with
+  the theme.
 - Emoji are monochrome; colour emoji aren't drawn yet.
 - tai doesn't shape text, so scripts that need shaping, such as Arabic or
   Devanagari, draw poorly. A grapheme cluster draws its first character

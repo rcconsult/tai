@@ -152,12 +152,22 @@ cp docs/third-party/microsoft-terminal-LICENSE "dist/$name/third-party/"
 cd dist
 if [ "$os" = windows ]; then
   powershell -NoProfile -Command "Compress-Archive -Force '$name' '$name.zip'"
+elif [ "$os" = macos ]; then
+  # Without the builder's name as the files' owner. macOS' tar is bsdtar.
+  tar --uid 0 --gid 0 --uname '' --gname '' -czf "$name.tar.gz" "$name"
 else
-  tar -czf "$name.tar.gz" "$name"
+  tar --owner=0 --group=0 --numeric-owner -czf "$name.tar.gz" "$name"
 fi
+"$py" ../scripts/check_archive.py "$name".[tz]*
 sha256sum "$name".* 2>/dev/null || shasum -a 256 "$name".*
 )
 ```
+
+`scripts/check_archive.py` stops the packaging when a file in the archive
+holds a path from the builder's home folder or this checkout, or when the
+archive names the builder as the files' owner. 0.1.0 and 0.1.1 had both.
+`scripts/cargo.sh` renames those paths in release builds, so build with it,
+without `RUSTFLAGS` set.
 
 `dist/` is for local output; don't commit it.
 

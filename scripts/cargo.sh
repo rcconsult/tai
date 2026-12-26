@@ -89,4 +89,33 @@ build | b | run | r)
     ;;
 esac
 
+# rustc puts source paths into the binaries (panic messages, log call
+# sites), and those of the crates are in the builder's home folder, so a
+# release build would carry the user's name. Rename the folders in them.
+# The flags go in as a `target.<cfg>` entry, which cargo joins with
+# .cargo/config.toml's rustflags: a RUSTFLAGS variable would replace those,
+# and with them Windows' static C runtime. Dev builds keep the real paths,
+# which debuggers need. scripts/check_archive.py checks the result.
+if [ "$release" = true ]; then
+    remaps=
+    remap() { # <folder> <new name>
+        [ -d "$1" ] || return 0
+        # The folder as named, and where links lead: either may be recorded.
+        for folder in "$1" "$(cd "$1" && pwd -P)"; do
+            if command -v cygpath >/dev/null 2>&1; then
+                folder=$(cygpath -w "$folder")
+            fi
+            folder=$(printf '%s' "$folder" | sed 's/[\\"]/\\&/g')
+            remaps="$remaps\"--remap-path-prefix=$folder=$2\","
+        done
+    }
+    home=${USERPROFILE:-$HOME}
+    remap "${CARGO_HOME:-$home/.cargo}" /cargo
+    remap "${RUSTUP_HOME:-$home/.rustup}" /rustup
+    remap "$root" /tai
+    # Last, since rustc takes the last match: it may be inside the others.
+    remap "$target_dir" /tai/target
+    set -- --config "target.'cfg(all())'.rustflags=[$remaps]" "$@"
+fi
+
 PATH="$root/.local/zig:$PATH" exec cargo "$@"
