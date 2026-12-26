@@ -182,4 +182,6 @@ License (`fonts/NotoEmoji-LICENSE`). Fonts found on your system are read
 in place and not copied or bundled.
 On Windows, tai bundles Microsoft's ConPTY (`conpty.dll`, `OpenConsole.exe`)
 from the `Microsoft.Windows.Console.ConPTY` package, under the MIT licence
-(`docs/third-party/microsoft-terminal-LICENSE`).
+(`docs/third-party/microsoft-terminal-LICENSE`). Windows Terminal's notice
+(`docs/third-party/microsoft-terminal-NOTICE.md`) covers the third-party code
+in it.

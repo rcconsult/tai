@@ -5,6 +5,9 @@
 # Windows swallows Sixel and Kitty image sequences and answers DA1 itself.
 # The package is Microsoft.Windows.Console.ConPTY from nuget.org, built from
 # microsoft/terminal and MIT-licensed (docs/third-party/microsoft-terminal-LICENSE).
+# It carries no notice for the third-party code it compiles in, so
+# docs/third-party/microsoft-terminal-NOTICE.md is Windows Terminal's NOTICE.md,
+# from tag v1.25.3551.0; when the version changes, take that release's.
 # Both binaries are Authenticode-signed by Microsoft Corporation. Change the
 # version and all three hashes together.
 set -eu

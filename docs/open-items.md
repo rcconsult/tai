@@ -52,11 +52,15 @@ done or decided.
   wuffs, a UTF-8 decoder, Zig's runtime or Rust's standard library, and
   list some crates (17 to 39 by platform) without their texts. Its Linux
   tai-gui also has KDE protocol code generated from LGPL-2.1 files, which
-  the notices don't say. Both are fixed in 0.1.1, not released yet
-  (`scripts/third_party_licenses.py`, winit's patch 4).
-- **Licences on Windows**: 0.1.1 is planned without a Windows archive
-  until this is done: check the notices on a Windows host, above all
-  the line for Microsoft's C runtime, which is linked statically.
+  the notices don't say. Both are fixed in 0.1.1, released 2026-12-26 for
+  macOS and Linux (`scripts/third_party_licenses.py`, winit's patch 4).
+- **Licences on Windows**: 0.1.1's Windows archive is built after the tag,
+  with the notices checked: they carry Windows Terminal's notice
+  for ConPTY and name Microsoft's STL instead of libc++. Windows builds
+  use Visual Studio Community 2026, whose terms allow building open-source
+  applications (owner agreed to them for tai, 2026-12-26). Still open:
+  whether those terms' rules for Distributable Code apply to Microsoft's C
+  runtime, which is linked statically and isn't on their list of files.
 - **CI**: each platform's host builds its own archive by hand
   (`.claude/skills/build-install`); there's no GitHub Actions build yet.
 - **macOS**: Intel builds only, unsigned and not notarized; Apple Silicon

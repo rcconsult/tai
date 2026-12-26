@@ -57,6 +57,9 @@ glyph-width bits into host arguments; the resize-quirk bit is ignored.
      `target/debug` and `target/release`, so dev runs use it. Release
      packaging, when tai has it, ships the same two files and the licence.
    - `docs/third-party/microsoft-terminal-LICENSE` holds the MIT notice.
+     (2026-12-26: `microsoft-terminal-NOTICE.md` beside it is Windows
+     Terminal's notice for the third-party code ConPTY compiles in, which
+     the package doesn't carry. 0.1.0's Windows archive lacks it.)
 2. **Load only from tai's folder or System32.** Before creating the pseudo
    console, tai calls
    `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_APPLICATION_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32)`
