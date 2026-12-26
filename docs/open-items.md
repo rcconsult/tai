@@ -17,14 +17,11 @@ done or decided.
   integration (a widget that asks tai to draw it and gets a fresh prompt
   below it), instead of rows inserted above the prompt.
 
-## Accepted, being built
+## tai's title bar
 
-- **Themes** ([ADR 0017](decisions/0017-themes.md), accepted 2026-12-26):
-  Ghostty's theme format with two bundled themes and a tai config file
-  (step 1, done), following the desktop's light or dark setting (step 2, on
-  branch `themes-step2`), and switching while running, from tai-gui's View
-  menu and with a shortcut in both (step 3, on branch `themes-step3`). 0.2.0
-  doesn't wait for it.
+- **Light on a dark Windows**: miniquad 0.4.11 never asks Windows for the
+  dark title bar, so tai's stays light whatever the theme or the OS's mode
+  ([ADR 0017](decisions/0017-themes.md), decision 6). tai-gui's follows.
 
 ## Small parity items (ppxai's web app)
 
