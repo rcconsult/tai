@@ -911,6 +911,7 @@ impl TerminalPane {
                     row,
                     &mut self.cell_it,
                     &colors,
+                    &crate::theme::current().colors,
                     &self.coverage,
                     on_row,
                     &preedit_cells,

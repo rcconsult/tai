@@ -27,6 +27,7 @@ use crate::{
     fonts::{Coverage, Face, SymbolSpan},
     placeholders,
     term::{PADDING, ime::PreeditCell},
+    theme,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -80,19 +81,22 @@ pub struct Cursor {
     pub color: Rgb,
 }
 
-/// Read `row`'s cells. Colours: inverse and the selection swap foreground
-/// and background; the cursor's cell takes the cursor colour, its glyph the
-/// default background. Each glyph's face is the one `coverage` picks for
+/// Read `row`'s cells. Colours: inverse swaps foreground and background,
+/// and so does the selection where `theme` sets no colour for it; the
+/// cursor's cell takes the cursor colour, its glyph the theme's cursor text
+/// or else the default background. Each glyph's face is the one `coverage` picks for
 /// its whole cluster, trimmed to what tai draws without a shaper.
 ///
 /// `preedit` is the text being composed, laid out on this row
 /// (`ime::layout`), or empty. It covers the cells under it, in the
 /// terminal's colours and underlined, and hides the cursor, as Ghostty
 /// draws it (`renderer/generic.zig`, `addPreeditCell`, at 108cacb1).
+#[allow(clippy::too_many_arguments)]
 pub fn read_row<'alloc>(
     row: &RowIteration<'alloc, '_>,
     cell_it: &mut CellIterator<'alloc>,
     colors: &Colors,
+    theme: &theme::Colors,
     coverage: &Coverage,
     cursor: Option<Cursor>,
     preedit: &[PreeditCell],
@@ -143,9 +147,12 @@ pub fn read_row<'alloc>(
             bold = style.bold;
         }
         out.edge.push(bg);
-        // Selected cells are drawn in reverse video.
+        // Selected cells take the theme's colours, or reverse video.
         if cell.is_selected()? {
-            std::mem::swap(&mut fg, &mut bg);
+            (fg, bg) = (
+                theme.selection_foreground.unwrap_or(bg),
+                theme.selection_background.unwrap_or(fg),
+            );
             has_bg = true;
         }
         if let Some(cursor) = cursor
@@ -153,7 +160,7 @@ pub fn read_row<'alloc>(
         {
             bg = cursor.color;
             has_bg = true;
-            fg = colors.background;
+            fg = theme.cursor_text.unwrap_or(colors.background);
         }
         out.bg.push(has_bg.then_some(bg));
 
@@ -380,7 +387,7 @@ mod tests {
     use libghostty_vt::color::Rgb;
 
     use super::{Cursor, Row, Underline, extends, padding_rects, read_row, underline_rects};
-    use crate::{fonts::Face, term::PADDING};
+    use crate::{fonts::Face, term::PADDING, theme};
 
     /// The first row after `line`, read with the cursor where it is.
     fn first_row(line: &[u8]) -> (Row, Rgb, Rgb) {
@@ -389,13 +396,28 @@ mod tests {
 
     /// The same, with `preedit` laid out at the cursor.
     fn first_row_with(line: &[u8], preedit: &str) -> (Row, Rgb, Rgb) {
+        first_row_themed(line, preedit, &theme::Colors::default(), false)
+    }
+
+    /// The same in `theme`'s colours, with everything selected if `select`.
+    fn first_row_themed(
+        line: &[u8],
+        preedit: &str,
+        theme: &theme::Colors,
+        select: bool,
+    ) -> (Row, Rgb, Rgb) {
         use libghostty_vt::{
             Terminal,
             render::{CellIterator, RenderState, RowIterator},
         };
         let coverage = crate::fonts::Coverage::without_discovery().unwrap();
         let mut terminal = Terminal::new(10, 2).unwrap();
+        theme.apply(&mut terminal).unwrap();
         terminal.vt_write(line);
+        if select {
+            let all = terminal.select_all().unwrap().expect("content");
+            terminal.set_selection(Some(&all)).unwrap();
+        }
         let mut state = RenderState::new().unwrap();
         let mut rows = RowIterator::new().unwrap();
         let mut cells = CellIterator::new().unwrap();
@@ -417,10 +439,46 @@ mod tests {
             _ => Vec::new(),
         };
         let read = read_row(
-            row, &mut cells, &colors, &coverage, cursor, &preedit, &mut text,
+            row, &mut cells, &colors, theme, &coverage, cursor, &preedit, &mut text,
         )
         .unwrap();
         (read, colors.foreground, colors.background)
+    }
+
+    /// Selected cells swap their colours unless the theme sets them, each
+    /// colour on its own.
+    #[test]
+    fn a_selection_takes_the_themes_colours_or_swaps() {
+        let (one, two) = (Rgb { r: 1, g: 1, b: 1 }, Rgb { r: 2, g: 2, b: 2 });
+        let (row, fg, bg) = first_row_themed(b"ab", "", &theme::Colors::default(), true);
+        assert_eq!((row.bg[0], row.glyphs[0].fg), (Some(fg), bg));
+        let mut colors = theme::Colors {
+            selection_background: Some(one),
+            ..Default::default()
+        };
+        let (row, _, bg) = first_row_themed(b"ab", "", &colors, true);
+        assert_eq!((row.bg[0], row.glyphs[0].fg), (Some(one), bg));
+        colors.selection_foreground = Some(two);
+        let (row, ..) = first_row_themed(b"ab", "", &colors, true);
+        assert_eq!((row.bg[0], row.glyphs[0].fg), (Some(one), two));
+        // Not selected: untouched.
+        let (row, fg, _) = first_row_themed(b"ab", "", &colors, false);
+        assert_eq!((row.bg[0], row.glyphs[0].fg), (None, fg));
+    }
+
+    /// The character under the cursor takes the theme's cursor text.
+    #[test]
+    fn the_cursors_character_takes_the_themes_colour() {
+        let two = Rgb { r: 2, g: 2, b: 2 };
+        let line = b"ab\x1b[1G";
+        let (row, _, bg) = first_row(line);
+        assert_eq!(row.glyphs[0].fg, bg);
+        let colors = theme::Colors {
+            cursor_text: Some(two),
+            ..Default::default()
+        };
+        let (row, ..) = first_row_themed(line, "", &colors, false);
+        assert_eq!(row.glyphs[0].fg, two);
     }
 
     /// A preedit at the cursor covers the cells under it in the

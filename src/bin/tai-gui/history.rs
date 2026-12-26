@@ -148,7 +148,8 @@ fn default_path() -> Option<PathBuf> {
 
 /// tai's own per-user folder for what it keeps: `%APPDATA%/tai` on
 /// Windows, `~/Library/Application Support/tai` on macOS, and
-/// `$XDG_STATE_HOME/tai` (else `~/.local/state/tai`) elsewhere.
+/// `$XDG_STATE_HOME/tai` (else `~/.local/state/tai`) elsewhere. A relative
+/// `XDG_STATE_HOME` is ignored, as the XDG base directory spec says.
 pub fn state_dir() -> Option<PathBuf> {
     let var = |name: &str| {
         std::env::var_os(name)
@@ -160,7 +161,9 @@ pub fn state_dir() -> Option<PathBuf> {
     } else if cfg!(target_os = "macos") {
         var("HOME")?.join("Library/Application Support")
     } else {
-        var("XDG_STATE_HOME").or_else(|| Some(var("HOME")?.join(".local/state")))?
+        var("XDG_STATE_HOME")
+            .filter(|d| d.is_absolute())
+            .or_else(|| Some(var("HOME")?.join(".local/state")))?
     };
     Some(dir.join("tai"))
 }

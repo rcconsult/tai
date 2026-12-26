@@ -23,6 +23,8 @@ use egui_dock::{
 #[path = "../../cells.rs"]
 #[allow(dead_code)]
 mod cells;
+#[path = "../../config.rs"]
+mod config;
 #[path = "../../discovery.rs"]
 mod discovery;
 #[path = "../../fonts.rs"]
@@ -59,6 +61,8 @@ mod shortcuts;
 mod sixel;
 #[path = "../../term/mod.rs"]
 mod term;
+#[path = "../../theme.rs"]
+mod theme;
 
 mod aliases;
 mod answer_images;
@@ -1502,6 +1506,13 @@ fn main() -> eframe::Result {
             }
             if let Some(render) = &cc.wgpu_render_state {
                 gpu::CellPass::install(render);
+            }
+            // The panes' light or dark look, if the config asks for one
+            // (ADR 0017); else egui follows the desktop.
+            match theme::current().window {
+                config::WindowTheme::System => {}
+                config::WindowTheme::Light => cc.egui_ctx.set_theme(egui::Theme::Light),
+                config::WindowTheme::Dark => cc.egui_ctx.set_theme(egui::Theme::Dark),
             }
             // A blinking text cursor in a focused text box kept egui
             // drawing about 30 frames a second (6-12% of a core on the
