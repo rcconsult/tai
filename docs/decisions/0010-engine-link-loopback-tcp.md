@@ -8,7 +8,9 @@
   says what's wrong instead. ppxai 1.19.5, which has the flag, isn't
   released yet.) (2026-11-30: ppxai 1.19.5 is released with `--owned`,
   tag `v1.19.5`, "feat: v1.19.5 release"; tai 0.1.0 requires it. The
-  fallback to decisions 1 and 2 is still not built.)
+  fallback to decisions 1 and 2 is still not built.) (2026-12-26:
+  [ADR 0018](0018-bundle-ppxai-server.md) amends where tai finds
+  `ppxai-server`, from 0.2.0.)
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host, with input from the macOS and Linux sessions and from the ppxai
   session on the Windows host.
