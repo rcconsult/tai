@@ -137,15 +137,18 @@ impl Theme {
             .theme
             .as_ref()
             .map_or(own, |names| if light { &names.light } else { &names.dark });
-        let colors = load(name, folders).unwrap_or_else(|why| {
-            tracing::warn!("theme {name:?}: {why}; using {own:?}");
-            load(own, &[]).unwrap_or_default()
-        });
+        let (used, colors) = match load(name, folders) {
+            Ok(colors) => (name, colors),
+            Err(why) => {
+                tracing::warn!("theme {name:?}: {why}; using {own:?}");
+                (own, load(own, &[]).unwrap_or_default())
+            }
+        };
         let theme = Self {
             colors: colors.overridden_by(&config.colors),
             window: config.window_theme,
         };
-        tracing::info!("theme: {name:?}, window-theme {:?}", theme.window);
+        tracing::info!("theme: {used:?}, window-theme {:?}", theme.window);
         theme
     }
 }
