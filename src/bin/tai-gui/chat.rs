@@ -2132,6 +2132,15 @@ impl ChatPane {
             let files = std::mem::take(&mut self.attachments);
             return self.chat(input, files, client, ctx);
         };
+        // ppxai's /theme knows only its terminal app's themes, and answers
+        // these three with an error, so tai-gui takes them itself.
+        if name == "theme"
+            && let Some(note) = choose_theme(args, ctx)
+        {
+            self.entries.push(Entry::Prompt(input));
+            self.entries.push(Entry::Note(note));
+            return;
+        }
         let Some(roster) = &self.roster else {
             self.entries.push(Entry::Prompt(redact(None, &input)));
             self.entries.push(Entry::Error(
@@ -2922,6 +2931,16 @@ impl ChatPane {
                                             });
                                         }
                                     }
+                                    SideEffect::Theme(name) => {
+                                        notes.push(Entry::Note(
+                                            choose_theme(&name, ctx).unwrap_or_else(|| {
+                                                format!(
+                                                    "{name} is a theme of ppxai's terminal \
+                                                     app. tai-gui has light, dark and system."
+                                                )
+                                            }),
+                                        ));
+                                    }
                                     SideEffect::Copy(text) => ctx.copy_text(text),
                                     SideEffect::Notify { message, error } => notes.push(if error {
                                         Entry::Error(message)
@@ -3121,6 +3140,19 @@ fn finish(live: Live, stopped: bool, provider: Option<&str>) -> Vec<(Entry, Opti
         ));
     }
     out
+}
+
+/// Take on the theme `name`, one of light, dark and system, for this run
+/// (ADR 0017). Returns what to say, or None for any other name.
+fn choose_theme(name: &str, ctx: &egui::Context) -> Option<String> {
+    let name = name.to_lowercase();
+    // Without a name, /theme is ppxai's list.
+    let window = (!name.is_empty())
+        .then(|| crate::config::parse_window_theme(&name).ok())
+        .flatten()?;
+    crate::theme::choose(window);
+    ctx.request_repaint();
+    Some(format!("Theme: {name}"))
 }
 
 /// A slash command's name and the rest of the input, trimmed. Input that
@@ -4156,6 +4188,13 @@ mod tests {
     fn slash_commands_are_words_not_paths() {
         assert_eq!(command("/run  what is up "), Some(("run", "what is up")));
         assert_eq!(command("/clear"), Some(("clear", "")));
+        // /theme goes to ppxai with none of tai-gui's three names.
+        for name in ["", "list", "nord", "emoji on"] {
+            assert_eq!(
+                super::choose_theme(name, &eframe::egui::Context::default()),
+                None
+            );
+        }
         assert_eq!(command("/debug-log on"), Some(("debug-log", "on")));
         assert_eq!(command("/usr/bin is a path"), None);
         assert_eq!(command("/"), None);

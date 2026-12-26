@@ -339,6 +339,16 @@ impl TerminalPane {
         })
     }
 
+    /// Take the theme's colours after `theme::follow` changed it.
+    pub fn theme_changed(&mut self) {
+        let pty = &self.pty;
+        let applied =
+            crate::term::setup::theme_changed(&mut self.terminal, |report| pty.reply(report));
+        if let Err(e) = applied {
+            tracing::error!("the theme didn't apply: {e}");
+        }
+    }
+
     /// Type `command` at the shell's prompt and take the focus; it runs
     /// only when `run` is set, for a command tai-gui built itself. A shell that sends prompt marks gets it only at its
     /// prompt; for one that doesn't, not while a full-screen program has
@@ -876,6 +886,7 @@ impl TerminalPane {
         self.built_for = key;
         let dims = self.dims;
         let colors = snapshot.colors()?;
+        let theme = crate::theme::current();
         let cursor_color = colors.cursor.unwrap_or(colors.foreground);
         let mut text = String::with_capacity(16);
 
@@ -911,7 +922,7 @@ impl TerminalPane {
                     row,
                     &mut self.cell_it,
                     &colors,
-                    &crate::theme::current().colors,
+                    &theme.colors,
                     &self.coverage,
                     on_row,
                     &preedit_cells,
@@ -1207,12 +1218,17 @@ impl TerminalPane {
     }
 }
 
-/// The selection badge in the pane's bottom-right corner: a dark box with
-/// a grey outline, as in the macroquad build.
+/// The selection badge in the pane's bottom-right corner: a box with a
+/// grey outline, dark or light as the theme is, as in the macroquad build.
 fn draw_badge(ui: &egui::Ui, rect: egui::Rect, text: &str) {
     let painter = ui.painter_at(rect);
+    let (fill, ink) = if crate::theme::current().dark {
+        (20, egui::Color32::WHITE)
+    } else {
+        (240, egui::Color32::BLACK)
+    };
     let font = egui::FontId::monospace(12.0);
-    let galley = painter.layout_no_wrap(text.to_string(), font, egui::Color32::WHITE);
+    let galley = painter.layout_no_wrap(text.to_string(), font, ink);
     let pad = egui::vec2(8.0, 4.0);
     let size = galley.size() + 2.0 * pad;
     let min = rect.max - size - egui::vec2(PADDING + 4.0, PADDING + 4.0);
@@ -1220,11 +1236,11 @@ fn draw_badge(ui: &egui::Ui, rect: egui::Rect, text: &str) {
     painter.rect(
         badge,
         3.0,
-        egui::Color32::from_rgba_unmultiplied(20, 20, 20, 230),
+        egui::Color32::from_rgba_unmultiplied(fill, fill, fill, 230),
         egui::Stroke::new(1.0, egui::Color32::GRAY),
         egui::StrokeKind::Inside,
     );
-    painter.galley(badge.min + pad, galley, egui::Color32::WHITE);
+    painter.galley(badge.min + pad, galley, ink);
 }
 
 /// One viewport row's instances: cell backgrounds (and the cursor) and

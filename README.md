@@ -82,6 +82,7 @@ doesn't fall back to an older mode yet.
 | Bigger / smaller / reset font | Cmd+= / Cmd+- / Cmd+0 | Ctrl+= / Ctrl+- / Ctrl+0 |
 | Zoom the focused pane (`tai-gui`) | Ctrl+Shift+Z | Ctrl+Shift+Z |
 | New terminal (`tai-gui`) | Cmd+T | Ctrl+Shift+T |
+| Next theme: light, dark, the desktop's | Cmd+Shift+L | Ctrl+Shift+L |
 
 Plain Ctrl+C and Ctrl+V go to the shell. Drag to select. Hold Option on
 macOS, or Ctrl+Alt on Linux and Windows, for a rectangular selection.
@@ -134,12 +135,17 @@ background = #101010
 ```
 
 - **`theme`** is one theme, or a light and dark pair. tai bundles `tai dark`
-  (the default) and `tai light` (GitHub Light Default). Other Ghostty theme
+  and `tai light` (GitHub Light Default), its default pair. Other Ghostty theme
   files work too: put them in a `themes` folder beside `config` and name
   them, or give an absolute path. tai reads only a theme's colours.
 - **`window-theme`** is `system`, `light` or `dark`: which of the pair
-  applies, and how `tai-gui`'s panes look. The terminals don't follow the
-  desktop yet: for them, `system` means dark.
+  applies, and how `tai-gui`'s panes look. `system`, the default, follows the
+  desktop's setting, also while tai runs. On Linux that setting comes from
+  the desktop's Settings portal: no preference there means light, and no
+  answer means dark. Cmd+Shift+L (Ctrl+Shift+L on Linux and Windows) goes
+  through the three while tai runs; `tai-gui` also has View > Theme, and
+  `/theme light`, `dark` or `system` in the chat. These don't change the
+  config.
 - **The colours** `background`, `foreground`, `cursor-color`, `cursor-text`,
   `selection-background`, `selection-foreground` and `palette = N=#rrggbb`
   override the theme's.

@@ -47,6 +47,7 @@ use crate::fonts::{Coverage, Face, Typeface};
 use crate::pty::{Child, Pty, PtyError};
 use crate::shortcuts::Action;
 
+mod appearance;
 mod cells;
 mod clipboard;
 mod config;
@@ -245,6 +246,10 @@ async fn main() -> Result<()> {
         term::images::install_png_decoder()
     };
 
+    // The desktop's light or dark setting, asked for once it decides.
+    let mut desktop = None;
+    follow_desktop(&mut desktop);
+
     // Create a ghostty virtual terminal with the computed grid, with the
     // options tai and tai-gui share (src/term/setup.rs). It holds all the
     // parsed screen state (cells, cursor, styles, modes) but knows nothing
@@ -313,6 +318,11 @@ async fn main() -> Result<()> {
             }
         }
 
+        // Follow the desktop from light to dark and back.
+        if follow_desktop(&mut desktop) {
+            term::setup::theme_changed(&mut terminal, |report| pty.reply(report))?;
+        }
+
         // Do different things based on whether the child process
         // (the user shell) is still active or not. We only want to keep
         // processing inputs and communicate with the child when it's
@@ -339,6 +349,13 @@ async fn main() -> Result<()> {
                 // Run the app shortcuts the keyboard handler picked out.
                 for action in std::mem::take(&mut input.actions) {
                     match action {
+                        Action::NextTheme => {
+                            if theme::cycle() {
+                                term::setup::theme_changed(&mut terminal, |report| {
+                                    pty.reply(report)
+                                })?;
+                            }
+                        }
                         Action::Copy => copy_selection(&terminal)?,
                         Action::Paste => {
                             if let Some(text) = clipboard::get() {
@@ -643,6 +660,18 @@ fn apply_dims(
     Ok(())
 }
 
+/// Follow the desktop's light or dark setting while it decides (ADR 0017).
+/// Returns whether the theme changed.
+fn follow_desktop(desktop: &mut Option<appearance::Desktop>) -> bool {
+    /// How often macOS and Windows are asked.
+    const INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+    theme::current().window == config::WindowTheme::System
+        && desktop
+            .get_or_insert_with(|| appearance::Desktop::new(|| {}))
+            .is_dark(INTERVAL)
+            .is_some_and(theme::follow)
+}
+
 /// Copy the selection to the clipboard. Does nothing without a selection.
 fn copy_selection(terminal: &Terminal<'_, '_>) -> Result<()> {
     if let Some(text) = selection::text(terminal)? {
@@ -849,6 +878,7 @@ impl<'alloc> Renderer<'alloc> {
             ..
         } = grid;
 
+        let theme = theme::current();
         let cursor_color = colors.cursor.unwrap_or(colors.foreground);
         let cols = snapshot.cols()?;
         let mut row_it = self.row_it.update(&snapshot)?;
@@ -888,7 +918,7 @@ impl<'alloc> Renderer<'alloc> {
                 row,
                 &mut self.cell_it,
                 &colors,
-                &theme::current().colors,
+                &theme.colors,
                 coverage,
                 on_row,
                 &preedit_cells,
@@ -1052,7 +1082,12 @@ impl<'alloc> Renderer<'alloc> {
             dims.window_width - w - PADDING,
             dims.window_height - h - PADDING,
         );
-        draw_rectangle(x, y, w, h, color_u8!(40, 40, 40, 230));
+        let (fill, ink) = if theme::current().dark {
+            (color_u8!(40, 40, 40, 230), WHITE)
+        } else {
+            (color_u8!(240, 240, 240, 230), BLACK)
+        };
+        draw_rectangle(x, y, w, h, fill);
         draw_rectangle_lines(x, y, w, h, 1.0, color_u8!(120, 120, 120, 255));
         // Centre the text: offset_y is the distance from its top to its baseline.
         let baseline = y + (h - size.height) / 2.0 + size.offset_y;
@@ -1067,7 +1102,7 @@ impl<'alloc> Renderer<'alloc> {
             baseline,
             dims.font_size,
             dims.dpi_scale,
-            WHITE,
+            ink,
             false,
         );
         // Camera2D::matrix flips y when there's no render target, because

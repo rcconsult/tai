@@ -1455,6 +1455,8 @@ pub enum SideEffect {
     /// `show_pdf`: `/show` of a PDF, which tai-gui opens in the system's
     /// viewer (the owner's choice, 2026-11-28).
     ShowPdf(String),
+    /// `set_theme`: the name of a theme.
+    Theme(String),
     /// `copy_to_clipboard`.
     Copy(String),
     /// `notify`: a message, an error when `error` is set.
@@ -1567,6 +1569,7 @@ impl SideEffect {
                     placeholder: string("placeholder").unwrap_or_default(),
                 }
             }
+            "set_theme" => Self::Theme(string("name")?),
             "copy_to_clipboard" => Self::Copy(v["text"].as_str()?.to_string()),
             "notify" => {
                 let level = v["level"].as_str().unwrap_or("info");
@@ -3042,7 +3045,8 @@ mod tests {
                 {"kind":"refresh_command_roster","version":3},
                 {"kind":"copy_to_clipboard","text":"t"},
                 {"kind":"notify","level":"warn","message":"careful"},
-                {"kind":"set_theme","theme":"dark"},
+                {"kind":"set_theme","name":"nord"},
+                {"kind":"set_theme"},
                 {"kind":"show_image","filepath":"/w/a.png"},
                 {"kind":"open_editor","filepath":"/w/a.rs","line":12},
                 {"kind":"open_editor","line":3}]}));
@@ -3076,6 +3080,7 @@ mod tests {
                     message: "Warning: careful".into(),
                     error: false
                 },
+                SideEffect::Theme("nord".into()),
                 SideEffect::ShowImage("/w/a.png".into()),
                 SideEffect::Edit {
                     path: "/w/a.rs".into(),

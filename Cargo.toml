@@ -118,8 +118,9 @@ nix = { version = "0.31.2", features = ["term", "fs", "signal", "process", "user
 [target.'cfg(windows)'.dependencies]
 portable-pty = "0.9.0"
 # Win32_UI_Input_KeyboardAndMouse: SetCapture for a mouse drag past tai's
-# window (src/main.rs, `capture_mouse`).
-windows-sys = { version = "0.61.2", features = ["Win32_System_Console", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse"] }
+# window (src/main.rs, `capture_mouse`). Win32_System_Registry: the light or
+# dark setting (src/appearance.rs).
+windows-sys = { version = "0.61.2", features = ["Win32_System_Console", "Win32_System_LibraryLoader", "Win32_Foundation", "Win32_System_Registry", "Win32_UI_Input_KeyboardAndMouse"] }
 # DirectWrite font fallback (ADR 0012); windows-sys has no COM interfaces.
 # 0.62.2 is the version wgpu already brings in for tai-gui.
 windows = { version = "0.62.2", features = ["Win32_Graphics_DirectWrite", "Win32_Globalization"] }
@@ -135,15 +136,23 @@ arboard = { version = "3.7.0", default-features = false }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFArray", "CFString", "CFURL"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontDescriptor", "CTFontManager"] }
 # tai-gui: Cmd+Q closes the window, so a busy terminal is asked about
-# (src/bin/tai-gui/macos_quit.rs). The objc2 family winit already uses.
+# (src/bin/tai-gui/macos_quit.rs). tai: the light or dark appearance
+# (src/appearance.rs). The objc2 family winit already uses.
 objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSAppearance", "NSApplication", "NSMenu", "NSMenuItem", "NSResponder", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString"] }
 
 # fontconfig for finding system fonts on Linux (ADR 0012); links
 # libfontconfig, so the build needs libfontconfig-dev.
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 yeslogic-fontconfig-sys = "6.0.1"
+# The desktop's light or dark setting, from the Settings portal over D-Bus
+# (src/appearance.rs, ADR 0017). =6.6.0 because later ones are under two
+# weeks old, and so are later zbus_macros, zocket, async-trait and
+# ordered-stream, which Cargo.lock holds back. futures-util: the signal
+# stream's `next`.
+zbus = { version = "=6.6.0", default-features = false, features = ["default-rt", "proxy"] }
+futures-util = { version = "0.3.31", default-features = false, features = ["std"] }
 
 # Vendored macroquad with a clipboard fix; see vendor/macroquad/TAI-PATCHES.md.
 [patch.crates-io]

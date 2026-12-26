@@ -461,6 +461,7 @@ features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Com",
     "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
     "Win32_System_Ole",
     "Win32_Security",
     "Win32_System_SystemInformation",
