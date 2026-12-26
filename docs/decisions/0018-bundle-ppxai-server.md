@@ -1,7 +1,10 @@
 # ADR 0018: Bundle ppxai-server with tai-gui in the release archives
 
-- **Status:** Proposed 2026-11-30; recorded as a draft, not yet decided.
-  Three things had to be settled before it can be accepted: an Intel
+- **Status:** Accepted 2026-12-26 (owner): `ppxai-server` is bundled from
+  tai 0.2.0, on Windows, macOS and Linux together, pinned to the first
+  ppxai release whose Windows notice is complete too. Not implemented yet.
+  Proposed 2026-11-30 as a draft, when
+  three things had to be settled before it could be accepted: an Intel
   macOS build of `ppxai-server`, the licence texts of what that binary
   bundles, and whether the bundled server shares `~/.ppxai` with the
   user's other ppxai clients (see "Preconditions"). (2026-11-30: the
@@ -9,12 +12,12 @@
   waits for ppxai's next release.) (2026-12-25: ppxai 1.19.6 has the
   licence files, but they leave out native libraries; see
   "Preconditions".) (2026-12-26: ppxai 1.19.7 closes that gap on macOS and
-  Linux, not on Windows.) Until then, 0.1.x archives carry tai and
+  Linux, not on Windows.) 0.1.x archives carry tai and
   tai-gui only, and users install ppxai themselves (owner, 2026-11-30).
 - **Deciders:** owner. Written by the Claude session on the Windows dev
   host.
 - **Amends:** [ADR 0010](0010-engine-link-loopback-tcp.md) (where tai
-  finds `ppxai-server`), if accepted.
+  finds `ppxai-server`).
 - **Related:** [ADR 0007](0007-bundle-conpty.md) (bundling ConPTY, the
   model for fetching and shipping a pinned binary),
   [ADR 0011](0011-native-gui-egui.md) (tai-gui).
@@ -55,7 +58,7 @@ Facts about the binary (ppxai v1.19.5's release assets):
   third-party licence file for what PyInstaller bundles (no such step in
   its spec files or workflows at v1.19.5).
 
-## Decision (proposed)
+## Decision
 
 1. **Each release archive carries `ppxai-server`** (`ppxai-server.exe` on
    Windows) beside `tai-gui`, from a pinned ppxai release, checked against

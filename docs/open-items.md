@@ -16,13 +16,6 @@ done or decided.
   JS/TS backend, inside tai-gui, as ppxai's web app does with its
   `/preview` routes. Options considered: a webview in a tab or a window,
   an embedded browser engine, or the system browser in app mode.
-- **ppxai-server in the archives** ([ADR 0018](decisions/0018-bundle-ppxai-server.md),
-  a draft): ship the tested `ppxai-server` beside tai-gui, so the chat
-  works out of the box. ppxai 1.19.7's notices name the native libraries
-  that 1.19.6's left out, on macOS and Linux; on Windows they still leave
-  out Python's own libraries and Microsoft's runtime DLLs. tai would pin one
-  ppxai release that shares `~/.ppxai` with the user's other ppxai
-  clients. Next: decide whether to accept it for macOS and Linux first.
 - **A drop on an empty shell prompt**: today the path is pasted as
   anywhere else. Considered: a comment line, a leading space with the
   cursor before the path, or a note from tai that the shell never sees.
@@ -48,6 +41,14 @@ done or decided.
 
 ## Releases
 
+- **ppxai-server in the archives, for 0.2.0**
+  ([ADR 0018](decisions/0018-bundle-ppxai-server.md), accepted
+  2026-12-26): the tested `ppxai-server` beside tai-gui on all three
+  platforms, so the chat works out of the box. Waits for a ppxai release
+  with a complete Windows notice: 1.19.7's leaves out Python's own
+  libraries and Microsoft's runtime DLLs. To do in tai: a pinned fetch
+  script, tai-gui's search order, packaging with the server's licences,
+  and the contract test against the pinned server on each platform.
 - **0.1.0's licence notices are incomplete**: its archives don't name
   wuffs, a UTF-8 decoder, Zig's runtime or Rust's standard library, and
   list some crates (17 to 39 by platform) without their texts. Its Linux
@@ -58,9 +59,14 @@ done or decided.
   with the notices checked: they carry Windows Terminal's notice
   for ConPTY and name Microsoft's STL instead of libc++. Windows builds
   use Visual Studio Community 2026, whose terms allow building open-source
-  applications (owner agreed to them for tai, 2026-12-26). Still open:
-  whether those terms' rules for Distributable Code apply to Microsoft's C
-  runtime, which is linked statically and isn't on their list of files.
+  applications (owner agreed to them for tai, 2026-12-26). Microsoft's
+  C runtime stays linked statically (owner, 2026-12-26). The accepted
+  uncertainty, from a reading of Microsoft's terms that isn't legal advice:
+  the Windows SDK's list allows linking `libucrt` in, but no list found
+  names `libcmt` or `libvcruntime`; and the terms ask that end users agree
+  to protect Microsoft's code, which tai's MIT licence and notices haven't
+  been checked against. The alternative is shipping `vcruntime140.dll`
+  beside the binaries.
 - **CI**: each platform's host builds its own archive by hand
   (`.claude/skills/build-install`); there's no GitHub Actions build yet.
 - **macOS**: Intel builds only, unsigned and not notarized; Apple Silicon
