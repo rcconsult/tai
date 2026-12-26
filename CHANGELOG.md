@@ -3,6 +3,16 @@
 Each release's full notes, with downloads, checksums and requirements,
 are in `docs/releases/` and on the GitHub release page.
 
+## 0.2.0 (2026-12-27)
+
+`tai-gui`'s chat works without installing ppxai: `ppxai-server` 1.19.8 is
+in every archive. Themes in Ghostty's format, a config file, and light and
+dark that follow the desktop and switch with Ctrl+Shift+L (Cmd+Shift+L on
+macOS). On a light desktop the terminals now turn light; `window-theme =
+dark` keeps them dark. Archives for Windows 11 (x86_64), macOS 12+ (Intel)
+and Linux (x86_64, glibc 2.35+).
+[Notes](docs/releases/v0.2.0.md).
+
 ## 0.1.1 (2026-12-26)
 
 Complete licence notices for every platform, and no LGPL-derived code in
