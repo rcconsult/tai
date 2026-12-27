@@ -28,13 +28,14 @@ explains the stack.
 ## Install
 
 Download the archive for your platform from the
-[releases](https://github.com/rcconsult/tai/releases) and put `tai` and
-`tai-gui` in a folder on `PATH`, such as `~/.local/bin`; on Windows, keep
-the folder's ConPTY files beside them. Each release's notes
-(`docs/releases/`, and [CHANGELOG.md](CHANGELOG.md)) say what each
-platform needs. tai-gui's chat also needs
-[ppxai](https://github.com/rcconsult/ppxai) 1.19.5 or later; 1.19.8 is
-recommended.
+[releases](https://github.com/rcconsult/tai/releases) and unpack it into a
+folder of its own. Keep its files together: `tai-gui` starts the
+`ppxai-server` beside it for the chat, and on Windows both apps use the
+ConPTY files there. On macOS and Linux, link `tai` and `tai-gui` into a
+folder on `PATH`, such as `~/.local/bin`. Each release's notes
+(`docs/releases/`, and [CHANGELOG.md](CHANGELOG.md)) have the steps and say
+what each platform needs. The chat needs an API key for a model provider,
+or a local model, set up as for [ppxai](https://github.com/rcconsult/ppxai).
 
 ## Build and run
 
@@ -175,6 +176,9 @@ A line tai can't use is logged and skipped.
 - On Linux `tai` runs on X11 only, through XWayland on a Wayland
   session (ADR 0015 decision 5); the native Wayland work is on branch
   `tai-wayland-native`.
+- On macOS and Linux, `tai`'s title bar keeps the desktop's look when you
+  choose another. On GNOME under Wayland, `tai-gui`'s doesn't change with
+  the theme.
 - Emoji are monochrome; colour emoji aren't drawn yet.
 - tai doesn't shape text, so scripts that need shaping, such as Arabic or
   Devanagari, draw poorly. A grapheme cluster draws its first character
