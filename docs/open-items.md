@@ -35,28 +35,22 @@ done or decided.
 
 ## Releases
 
-- **ppxai-server in the archives, for 0.2.0**
-  ([ADR 0018](decisions/0018-bundle-ppxai-server.md), accepted
-  2026-12-26): the tested `ppxai-server` beside tai-gui on all three
-  platforms, so the chat works out of the box. Done in tai: a pinned
-  fetch script (`scripts/fetch-ppxai.sh`, at 1.19.8, whose notices cover
-  Windows too), tai-gui looking beside itself first, and packaging with
-  the server's licences. The contract test passes against the pinned
-  server on Windows, macOS (Intel) and Linux. The 0.2.0 archives
-  are built and checked on all three; their checksums are in the notes.
+- **Not tested in 0.2.0** (released 2026-12-27): following the light or
+  dark setting of a real Linux desktop (only a simulated one, under X11);
+  tai-gui on Wayland; Apple Silicon; and a macOS archive downloaded with a
+  browser, which macOS quarantines.
 - **0.1.0's licence notices are incomplete**: its archives don't name
   wuffs, a UTF-8 decoder, Zig's runtime or Rust's standard library, and
   list some crates (17 to 39 by platform) without their texts. Its Linux
   tai-gui also has KDE protocol code generated from LGPL-2.1 files, which
-  the notices don't say. Both are fixed in 0.1.1, released 2026-12-26 for
-  macOS and Linux (`scripts/third_party_licenses.py`, winit's patch 4).
-- **Licences on Windows**: 0.1.1's Windows archive is built after the tag,
-  with the notices checked: they carry Windows Terminal's notice
-  for ConPTY and name Microsoft's STL instead of libc++. Windows builds
-  use Visual Studio Community 2026, whose terms allow building open-source
-  applications (owner agreed to them for tai, 2026-12-26). Microsoft's
-  C runtime stays linked statically (owner, 2026-12-26). The accepted
-  uncertainty, from a reading of Microsoft's terms that isn't legal advice:
+  the notices don't say. Both are fixed from 0.1.1 on
+  (`scripts/third_party_licenses.py`, winit's patch 4); 0.1.0's archives
+  are still published as they were.
+- **Licences on Windows**: Windows builds use Visual Studio Community
+  2026, whose terms allow building open-source applications (owner agreed
+  to them for tai, 2026-12-26). Microsoft's C runtime stays linked
+  statically (owner, 2026-12-26). The accepted uncertainty, from a reading
+  of Microsoft's terms that isn't legal advice:
   the Windows SDK's list allows linking `libucrt` in, but no list found
   names `libcmt` or `libvcruntime`; and the terms ask that end users agree
   to protect Microsoft's code, which tai's MIT licence and notices haven't
